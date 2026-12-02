@@ -13,7 +13,8 @@
 
 <p align="center">
   <a href="https://github.com/darrenprx/lolPing/releases/latest"><b>Download for Windows</b></a> ·
-  <a href="https://github.com/darrenprx/lolPing/releases/latest"><b>Download for Mac</b></a> (Apple Silicon, experimental)
+  <a href="https://github.com/darrenprx/lolPing/releases/latest"><b>Download for Mac</b></a> (Apple Silicon, experimental) ·
+  <a href="https://github.com/darrenprx/lolPing/releases/latest"><b>Download for Linux</b></a> (x64, experimental)
 </p>
 
 <p align="center">
@@ -30,6 +31,7 @@ Pings and emotes show up in whole-screen capture, so friends watching your Disco
 
 lolPing runs on Linux x64 in X11 and Wayland sessions, as an AppImage or a `.deb`. Alt + drag and Ctrl + drag work as on Windows. Caps Lock triggers and automatic fullscreen-game detection are not available, and the AI teammate is off.
 
+- **Download:** `lolPing-<version>-x86_64.AppImage` or `lolPing-<version>-amd64.deb` from the [latest release](https://github.com/darrenprx/lolPing/releases/latest). On Debian and Ubuntu, `sudo apt install ./lolPing-<version>-amd64.deb` installs the package. lolPing doesn't update itself on Linux: download the next version from the releases page.
 - **X11:** nothing to set up.
 - **Wayland:** the input helper reads `/dev/input` and passes your input on through `/dev/uinput`. The `.deb` sets up that access when it installs. For the AppImage, lolPing shows a **Set up** button the first time (it asks for your password once), or you can run the command it shows.
 - **Build:** Node.js 22.12+, a C++20 compiler and `libx11-dev libxi-dev libxtst-dev`, then `npm ci` and `npm run dist:linux`. On Debian and Ubuntu, `sudo apt install ./release/lolPing-<version>-amd64.deb` installs the package.
@@ -215,7 +217,7 @@ npm run dev
 
 ### Releasing
 
-Bump `version` in `package.json`, commit, then push a matching tag such as `v0.2.0`. The Release workflow creates the GitHub release as a draft. The Windows job attaches the installer, `latest.yml` and the installer's `.blockmap`, and the Mac job attaches the disk image. electron-updater needs both `latest.yml` and the `.blockmap` to update installed copies. A last job publishes the release once everything is attached.
+Bump `version` in `package.json`, commit, then push a matching tag such as `v0.2.0`. The Release workflow creates the GitHub release as a draft. The Windows job attaches the installer, `latest.yml` and the installer's `.blockmap`, the Mac job attaches the disk image, and the Linux job attaches the AppImage and the `.deb`. electron-updater needs both `latest.yml` and the `.blockmap` to update installed copies. A last job publishes the release once everything is attached.
 
 ## How it works
 

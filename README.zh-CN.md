@@ -13,7 +13,8 @@
 
 <p align="center">
   <a href="https://github.com/darrenprx/lolPing/releases/latest"><b>下载 Windows 版</b></a> ·
-  <a href="https://github.com/darrenprx/lolPing/releases/latest"><b>下载 Mac 版</b></a>（Apple 芯片，实验性）
+  <a href="https://github.com/darrenprx/lolPing/releases/latest"><b>下载 Mac 版</b></a>（Apple 芯片，实验性） ·
+  <a href="https://github.com/darrenprx/lolPing/releases/latest"><b>下载 Linux 版</b></a>（x64，实验性）
 </p>
 
 <p align="center">
@@ -58,6 +59,7 @@ Mac 版需要 Apple 芯片（M1 或更新）的 Mac 和 macOS 13 或更新版本
 
 支持 x64 的 Linux，X11 和 Wayland 会话都可以，提供 AppImage 和 `.deb`。Alt + 拖动、Ctrl + 拖动的用法与 Windows 相同。Linux 不提供 Caps Lock 触发键或全屏游戏自动检测，AI 队友也不可用。
 
+- 下载：从[最新版本](https://github.com/darrenprx/lolPing/releases/latest)下载 `lolPing-<版本号>-x86_64.AppImage` 或 `lolPing-<版本号>-amd64.deb`。Ubuntu/Debian 可用 `sudo apt install ./lolPing-<版本号>-amd64.deb` 安装。Linux 版不会自动更新，请到发布页下载新版本。
 - X11：无需设置。
 - Wayland：输入助手读取 `/dev/input`，并通过 `/dev/uinput` 把你的输入转发出去。`.deb` 会在安装时设置好这项访问权限。使用 AppImage 时，lolPing 第一次会显示“设置”按钮（只需输入一次密码），也可以自己运行它给出的命令。
 - 隐私：在 Wayland 下，助手会读取这台电脑上的键盘和鼠标输入来识别轮盘手势。它不会保存这些内容，数据也不会离开这台电脑。
@@ -218,7 +220,7 @@ npm run dev
 
 ### 发布新版本
 
-修改 `package.json` 中的 `version` 并提交，然后推送对应的标签，例如 `v0.2.0`。Release 工作流会先把 GitHub Release 创建为草稿。Windows 任务附加安装程序、`latest.yml` 和安装程序的 `.blockmap`，Mac 任务附加磁盘映像。electron-updater 需要 `latest.yml` 和 `.blockmap` 两者才能更新已安装的程序。全部附加完成后，最后一个任务会发布这个 Release。
+修改 `package.json` 中的 `version` 并提交，然后推送对应的标签，例如 `v0.2.0`。Release 工作流会先把 GitHub Release 创建为草稿。Windows 任务附加安装程序、`latest.yml` 和安装程序的 `.blockmap`，Mac 任务附加磁盘映像，Linux 任务附加 AppImage 和 `.deb`。electron-updater 需要 `latest.yml` 和 `.blockmap` 两者才能更新已安装的程序。全部附加完成后，最后一个任务会发布这个 Release。
 
 ## 工作原理
 

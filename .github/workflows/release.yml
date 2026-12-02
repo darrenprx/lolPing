@@ -1,6 +1,6 @@
 name: Release
 
-# Push a tag that matches package.json's version (for example v0.2.0) to build both installers and publish them.
+# Push a tag that matches package.json's version (for example v0.2.0) to build the Windows, Mac and Linux packages and publish them.
 on:
   push:
     tags: ['v*']
@@ -75,9 +75,37 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "$GITHUB_REF_NAME" "release/lolPing-${GITHUB_REF_NAME#v}-arm64.dmg" --clobber
 
-  # Both installers and the update files are uploaded: only now does the draft become the latest release.
+  linux:
+    needs: release
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false # gh uses GH_TOKEN; nothing here pushes
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: sudo apt-get update && sudo apt-get install -y libx11-dev libxi-dev libxtst-dev xvfb
+      - run: npm ci
+      - run: npm run test:helper
+      - run: npm run test:linux-input
+      - run: npm test
+      - run: npm run dist:linux
+      - run: test -x release/linux-unpacked/resources/hook-helper
+      # Linux has no self-update, so no update files: just the AppImage and the .deb.
+      - name: Upload the AppImage and the .deb
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "$GITHUB_REF_NAME" \
+            "release/lolPing-${GITHUB_REF_NAME#v}-x86_64.AppImage" \
+            "release/lolPing-${GITHUB_REF_NAME#v}-amd64.deb" \
+            --clobber
+
+  # Every package and the update files are uploaded: only now does the draft become the latest release.
   publish:
-    needs: [windows, mac]
+    needs: [windows, mac, linux]
     runs-on: ubuntu-latest
     steps:
       - name: Publish the release
