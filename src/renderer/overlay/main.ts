@@ -5,7 +5,7 @@ import {
   type EmoteArt, type EmoteRef,
 } from '../../shared/emotes';
 import {
-  DEFAULT_CLICK_PING, TICK_SOUND, allSoundNames, allTextureNames, pingById, pingsFor, soundUrl, textureUrl, type PingDef,
+  DEFAULT_CLICK_PING, TICK_SOUND, allSoundNames, allTextureNames, pingById, pingLook, pingsFor, soundUrl, textureUrl, type PingDef,
 } from '../../shared/pings';
 import { parseMateGlow, type MateMark, type PingTag } from '../../shared/ipc';
 import { leagueSoundKey } from '../../shared/leagueSounds';
@@ -43,6 +43,8 @@ const glows = new GlowStage(pingLayer);
 let settings: OverlaySettings = overlaySettings(DEFAULT_SETTINGS);
 const [fallbackPing] = pingsFor([DEFAULT_CLICK_PING]);
 const volume = (): number => soundLevel(settings);
+/** The wheel's pings as this machine draws them. */
+const wheelPings = (): PingDef[] => pingsFor(settings.wheel).map((def) => pingLook(def, settings.colourblindPings));
 
 const tick = (): void => {
   if (settings.tickSound) sounds.play(TICK_SOUND, volume() * 0.5);
@@ -78,7 +80,7 @@ function applySettings(s: OverlaySettings): void {
   pingWheel.setSize(s.wheelSizePx);
   emoteWheel.setSize(s.wheelSizePx);
   texts.setDanmaku({ sizePx: s.danmakuSizePx, speed: s.danmakuSpeed });
-  pingWheel.setItems(pingsFor(s.wheel).map(pingItem));
+  pingWheel.setItems(wheelPings().map(pingItem));
   emoteWheel.setItems(s.emoteWheel.map((ref) => emoteItem(ref, s.customEmotes)));
   const { ping, emote } = centerIcons(s);
   pingWheel.setCenterIcon(ping);
@@ -91,7 +93,7 @@ function ping(def: PingDef, x: number, y: number, tag?: PingTag, keep = false, m
   // The teammate's kept receipt goes with mate:clear or mate:fade; it never replaces the user's own kept ping.
   const ours = keep && owner !== 'mate';
   if (ours) dropKeptPing();
-  const el = spawnPing(pingLayer, def, x, y, {
+  const el = spawnPing(pingLayer, pingLook(def, settings.colourblindPings), x, y, {
     sizePx: settings.pingSizePx, durationS: settings.pingDurationS, tag, keep, owner, label, thinking, tagOnly,
   });
   if (ours) keptPing = el;
@@ -125,7 +127,7 @@ function dressWheel(ask: boolean): void {
   pingSvg.classList.toggle('ask', ask);
   const { tag, labels, disabled } = settings.ask;
   pingSvg.style.setProperty('--ask', tagColorCss(tag.color, tag.rgb));
-  pingWheel.setItems(pingsFor(settings.wheel).map((def) => (ask ? { ...pingItem(def), label: labels[def.id] } : pingItem(def))));
+  pingWheel.setItems(wheelPings().map((def) => (ask ? { ...pingItem(def), label: labels[def.id] } : pingItem(def))));
   pingWheel.setDimmed(ask ? disabled : []);
   pingWheel.setCenterLabel(ask ? tag.name : null);
 }

@@ -6,7 +6,7 @@ import { allSoundNames, allTextureNames } from '../src/shared/pings';
 
 /**
  * Vite copies all of assets/ (publicDir) into the build. This removes the textures and sounds that no ping uses,
- * such as the colourblind icons and the unused SRP sounds, and any emote file the catalog doesn't list, so they don't
+ * such as League's icons for pings lolPing doesn't have and the unused SRP sounds, and any emote file the catalog doesn't list, so they don't
  * ship in the installer or on the site.
  */
 export function pruneAssets(): Plugin {

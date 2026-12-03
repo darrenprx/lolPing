@@ -56,6 +56,8 @@ export interface Settings {
   pingDurationS: number;
   /** Your newest ping stays on screen until your next one or a pause (pings from the room still fade). */
   keepLastPing: boolean;
+  /** Draw pings in League's colourblind set. Each machine chooses for itself: friends' pings show in this set too. */
+  colourblindPings: boolean;
   volume: number;
   muted: boolean;
   tickSound: boolean;
@@ -126,6 +128,7 @@ export const DEFAULT_SETTINGS: Settings = {
   pingSizePx: 110,
   pingDurationS: 3.2,
   keepLastPing: false,
+  colourblindPings: false,
   volume: 70,
   muted: false,
   tickSound: true,
@@ -169,7 +172,7 @@ export const LIMITS = {
 } as const;
 
 type NumKey = keyof typeof LIMITS;
-type BoolKey = 'enabledOnStart' | 'clickPing' | 'gameCheck' | 'keepLastPing' | 'muted' | 'tickSound' | 'launchAtStartup' | 'allowInternet' | 'rejoinRoom' | 'roomMuted'
+type BoolKey = 'enabledOnStart' | 'clickPing' | 'gameCheck' | 'keepLastPing' | 'colourblindPings' | 'muted' | 'tickSound' | 'launchAtStartup' | 'allowInternet' | 'rejoinRoom' | 'roomMuted'
   | 'emoteClick' | 'emoteSound' | 'friendEmotes' | 'autoUpdateCheck';
 
 /** At most MAX_SKIP_APPS entries: the list exists for a handful of apps. */
@@ -399,6 +402,7 @@ export function normalizeSettings(raw: unknown, platform: Platform = 'win', iden
     pingSizePx: num(r.pingSizePx, 'pingSizePx'),
     pingDurationS: num(r.pingDurationS, 'pingDurationS'),
     keepLastPing: bool(r.keepLastPing, 'keepLastPing'),
+    colourblindPings: bool(r.colourblindPings, 'colourblindPings'),
     volume: num(r.volume, 'volume'),
     muted: bool(r.muted, 'muted'),
     tickSound: bool(r.tickSound, 'tickSound'),
@@ -461,7 +465,7 @@ export function triggerLabel(t: TriggerKey, lang: Lang = 'en', platform: Platfor
 
 export type OverlaySettings = Pick<
   Settings,
-  'pingSizePx' | 'pingDurationS' | 'keepLastPing' | 'volume' | 'muted' | 'tickSound' | 'wheelSizePx' | 'wheel' | 'clickPingId'
+  'pingSizePx' | 'pingDurationS' | 'keepLastPing' | 'colourblindPings' | 'volume' | 'muted' | 'tickSound' | 'wheelSizePx' | 'wheel' | 'clickPingId'
   | 'emoteWheel' | 'clickEmoteId' | 'emoteSizePx' | 'emoteSound' | 'customEmotes' | 'danmakuSizePx' | 'danmakuSpeed'
 > & {
   /** The ask wheel: the teammate's name tag, each slice's intent label, and the slices whose intent is off. */
@@ -478,7 +482,8 @@ export const soundLevel = (s: Pick<Settings, 'volume' | 'muted'>): number => (s.
 
 /** `lang` is the app's language: the ask wheel's labels are in it. */
 export const overlaySettings = (s: Settings, lang: Lang = 'en'): OverlaySettings => ({
-  pingSizePx: s.pingSizePx, pingDurationS: s.pingDurationS, keepLastPing: s.keepLastPing, volume: s.volume, muted: s.muted, tickSound: s.tickSound,
+  pingSizePx: s.pingSizePx, pingDurationS: s.pingDurationS, keepLastPing: s.keepLastPing, colourblindPings: s.colourblindPings,
+  volume: s.volume, muted: s.muted, tickSound: s.tickSound,
   wheelSizePx: s.wheelSizePx, wheel: [...s.wheel], clickPingId: s.clickPingId,
   emoteWheel: [...s.emoteWheel], clickEmoteId: s.clickEmoteId, emoteSizePx: s.emoteSizePx, emoteSound: s.emoteSound,
   customEmotes: s.customEmotes.map((c) => ({ ...c })),

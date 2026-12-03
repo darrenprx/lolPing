@@ -35,9 +35,11 @@ py -3.14 tools/extract-assets/extract_assets.py --derived
 
 `omw_cyan.png` is made the same way: League's upright On My Way (`omw.png`) is colourblind blue, and its only normal-colour one is the flat ground render `pingwheel_omw.png`. `--derived` measures the hue, saturation and brightness change between `pingwheel_omw_cb.png` and `pingwheel_omw.png` and applies it to `omw.png`. This step also needs NumPy.
 
+`--derived` also makes three textures for the colourblind colours setting: `enemy_missing_flipped_cb.png` (`enemy_missing.png` turned 180°), and `pingwheel_allin_render_01_cb.png` and `_02_cb.png`, All In's clashing halves shifted by the change from `png_all_in.png` to the colourblind `all_in.png`. League has no colourblind halves.
+
 No game file says which sound those two pings play: `SRP_11` (Bait) and `SRP_6` (Vision Cleared) were identified by listening. `SRP_13` is the structure-defend ping.
 
-Never reference the colourblind files in the app: the `*_cb*` ones, and the 128 px icons from `PingUpdate/Need/` (lime, lemon, blue and pink where the normal set is teal, gold, cyan and red).
+The colourblind files are the `*_cb*` ones and the 128 px icons from `PingUpdate/Need/` (lime, lemon, blue and pink where the normal set is teal, gold, cyan and red). The app draws them only through each ping's `colourblind` look in `src/shared/pings.ts`, while the colourblind colours setting is on.
 
 ## Room UI art
 

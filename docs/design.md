@@ -1,7 +1,7 @@
 # lolPing — Design Spec
 
 **Date:** 2026-10-01
-**Status:** Implemented in v0.1.0; wheel customization (Bait, Vision Cleared, drag-and-drop slots) added in v0.2.1; rooms over LAN added in v0.3.0 (§12); emotes added in v0.5.0 (§13); foreign-chord pass-through and the fullscreen pause added in v0.5.1; custom emote stills travelling between room members, emote effects, signed room messages, room text, votes and the room panel (§14), feature switches (§15) and experimental Linux X11 support added in v0.5.2; League's normal ping colours instead of the colourblind set, overlays that follow a game's display mode change, and Windows 10 before 1703 in v0.5.3; the AI teammate (§16) in v0.6.0
+**Status:** Implemented in v0.1.0; wheel customization (Bait, Vision Cleared, drag-and-drop slots) added in v0.2.1; rooms over LAN added in v0.3.0 (§12); emotes added in v0.5.0 (§13); foreign-chord pass-through and the fullscreen pause added in v0.5.1; custom emote stills travelling between room members, emote effects, signed room messages, room text, votes and the room panel (§14), feature switches (§15) and experimental Linux X11 support added in v0.5.2; League's normal ping colours instead of the colourblind set, overlays that follow a game's display mode change, and Windows 10 before 1703 in v0.5.3; the AI teammate (§16) in v0.6.0; the colourblind colours setting in v0.6.1
 
 ## 1. Purpose
 
@@ -27,7 +27,7 @@ A personal desktop toy for Windows that recreates League of Legends' ping wheel 
 | Toggle | A global hotkey (default **Ctrl+Alt+P**) turns pinging on/off, mirrored in the tray. |
 | Wheel slots | 8 slices, top then clockwise. Default: Danger, Push, On My Way, All In, Assist Me, Need Vision, Enemy Missing, Enemy Vision. The user can drag any of the 11 pings onto any slot, and pick the trigger+click ping (default Generic), in settings. |
 | Excluded pings | Defend/Hold, Target, the yellow "caution" circle: they need a target, so they wait until lolPing can pick one |
-| Textures | Only standard textures. **Never colourblind (`_cb`) variants.** |
+| Textures | Standard textures by default. The colourblind colours setting (off by default) swaps in League's colourblind set (§3.1). |
 | Sound | Original League sounds, extracted from the user's local install |
 
 ## 3. Assets
@@ -56,7 +56,24 @@ Slot is the default layout (`DEFAULT_WHEEL`); the user can rearrange it.
 
 The 128 px icons from League's `PingUpdate/Need/` folder are the colourblind set: lime instead of teal, lemon instead of gold, blue instead of cyan, pink instead of red (#83). The wheel uses the `pingwheel_*` renders where League has them, and the same icons in normal colours from `PNG/` and `MT11-18/` otherwise. `generic_ping.png` stays as lolPing's own logo (tray, toasts, settings, site).
 
-Unused extracted files stay in `assets/` but are never referenced: the `_cb` textures and the other `Need/` icons (`all_in`, `assist_me`, `need_vision`, `enemy_missing`, `enemy_vision`, `omw`, `push`, `vision_cleared`, `caution`, `hold_ig`, `target`), the `pingwheel_*` renders not listed above, and the other sounds (`SRP_13.wav` is the structure-defend ping).
+The colourblind colours setting (D#135, off by default) draws each ping with its `colourblind` look in `pings.ts`: League's colourblind textures and a ring colour to match (pink `#fc49c3`, lime `#6be739`, lemon `#ece318`, blue `#2e80ff`). The setting only changes this machine's overlay and settings window, so a room member's ping shows in whichever set the viewer chose, and the room protocol is unchanged.
+
+| id | Colourblind icon and art |
+|---|---|
+| `danger` | `retreat_cb_128x128.png` |
+| `push` | `push_cb_128x128.png` |
+| `omw` | `omw.png` |
+| `allin` | icon `all_in.png`; art `pingwheel_allin_render_01_cb.png` + `_02_cb.png` (League has no colourblind halves: `--derived` shifts the normal halves by the change from `png_all_in` to `all_in`) |
+| `assist` | `assist_me.png` |
+| `needvision` | `need_vision.png` |
+| `missing` | `enemy_missing.png` |
+| `enemyvision` | `enemy_vision.png` |
+| `generic` | `genericping_cb_128x128.png` |
+| `bait` | `bait_cb.png` |
+| `visioncleared` | `vision_cleared.png` |
+| `missingflip` | `enemy_missing_flipped_cb.png` (`enemy_missing` turned 180° by `--derived`) |
+
+Unused extracted files stay in `assets/` but are never referenced: `pingwheel_omw_cb.png`, the other `Need/` icons (`caution`, `hold_ig`, `target`), the `pingwheel_*` renders not listed above, and the other sounds (`SRP_13.wav` is the structure-defend ping).
 
 ### 3.2 Asset pipeline (already run; kept reproducible)
 
@@ -279,7 +296,7 @@ Changes apply live, with no Save button. Writes are debounced (300 ms) and atomi
 - **Trigger key:** a Fluent `Dropdown`, *not* a native select, with Keyboard and Mouse option groups plus "Custom key…", which captures the next key press.
 - **Toggle shortcut:** a key-capture field showing keycaps. Click it, press a combination, and it rebinds; Esc cancels. A conflict reported by the helper shows inline and keeps the old binding.
 - **Sliders:** drag distance, ping size, ping duration, volume. **Switches:** trigger+click ping, start enabled, tick sound, launch at startup.
-- **Wheel** (matches `prototype/wheel-editor-demo.html`): a small wheel with the 8 slots and the trigger+click ping in the centre, beside a tile per ping (no `_cb` textures).
+- **Wheel** (matches `prototype/wheel-editor-demo.html`): a small wheel with the 8 slots and the trigger+click ping in the centre, beside a tile per ping, in the colour set the colourblind colours setting picks.
   - Clicking a tile previews it: plays its sound and spawns it at the center of the primary display.
   - Drag a tile onto a slot to put it there; a ping already on the wheel swaps places instead, so no ping appears twice. Drag a slot onto another to swap them. Drop on the centre to set the click ping.
   - Without dragging: click a tile or slot, then click where it goes. Esc cancels. "Reset to default" restores `DEFAULT_WHEEL` and Generic.
@@ -339,7 +356,7 @@ Changes apply live, with no Save button. Writes are debounced (300 ms) and atomi
 
 ## 11. Out of scope for v1
 
-Multiplayer/sync (rooms arrived in v0.3.0, §12), rebinding wheel slots, colourblind texture sets, per-ping volume, macOS/Linux, ping spam throttling, and a minimap.
+Multiplayer/sync (rooms arrived in v0.3.0, §12), rebinding wheel slots, colourblind texture sets (arrived in v0.6.1), per-ping volume, macOS/Linux, ping spam throttling, and a minimap.
 
 macOS support was added in v0.2.0; see [design-macos.md](design-macos.md).
 

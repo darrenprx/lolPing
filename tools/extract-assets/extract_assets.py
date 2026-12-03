@@ -124,6 +124,8 @@ WAD_TEXTURES = {
     'png_assist_me_128x128': 'ASSETS/Shared/Particles/PingUpdate/PNG/Assist_Me_128x128.tex',
     'png_enemymissing_128x128': 'ASSETS/Shared/Particles/PingUpdate/PNG/EnemyMissing_128x128.tex',
     'mt11_18_vision': 'ASSETS/Shared/Particles/PingUpdate/MT11-18/Vision.tex',
+    # the colourblind Bait, for the colourblind colours setting (D#135)
+    'bait_cb': 'ASSETS/Shared/Particles/PingUpdate/Bait_cb.tex',
 }
 
 # The room panel, vote widgets and text box are drawn with these. Output file in assets/ui -> (WAD under the install
@@ -385,13 +387,17 @@ def convert_textures(dds_dir: Path) -> None:
 # output texture -> (extracted texture it is made from, degrees to rotate it). Not League files: made by --derived.
 DERIVED_TEXTURES = {
     'enemy_missing_flipped': ('png_enemymissing_128x128', 180),  # the upside-down Enemy Missing ping (#24)
+    'enemy_missing_flipped_cb': ('enemy_missing', 180),  # the same in colourblind colours
 }
 
-# output texture -> (extracted texture to recolour, a colourblind texture, the same texture in normal colours). The
-# first gets the hue, saturation and brightness change that turns League's colourblind pair into its normal one.
+# output texture -> (extracted texture to recolour, a texture in one colour set, the same texture in the other). The
+# first gets the hue, saturation and brightness change that turns the second into the third.
 RECOLOURED_TEXTURES = {
     # League's only upright On My Way is colourblind blue, and its normal-colour one is a flat ground render (#83)
     'omw_cyan': ('omw', 'pingwheel_omw_cb', 'pingwheel_omw'),
+    # All In's clashing halves have no colourblind version: shift them as League shifts the All In icon (D#135)
+    'pingwheel_allin_render_01_cb': ('pingwheel_allin_render_01', 'png_all_in', 'all_in'),
+    'pingwheel_allin_render_02_cb': ('pingwheel_allin_render_02', 'png_all_in', 'all_in'),
 }
 
 
@@ -402,14 +408,14 @@ def derive_textures() -> None:
     for name, (source, degrees) in DERIVED_TEXTURES.items():
         Image.open(TEXTURE_OUT / f'{source}.png').rotate(degrees).save(TEXTURE_OUT / f'{name}.png')
         print('derived texture', name)
-    for name, (source, colourblind, normal) in RECOLOURED_TEXTURES.items():
+    for name, (source, before, after) in RECOLOURED_TEXTURES.items():
         def hsv(stem: str):
             img = Image.open(TEXTURE_OUT / f'{stem}.png').convert('RGBA')
             return np.asarray(img.convert('RGB').convert('HSV')).astype(float), np.asarray(img.getchannel('A'))
-        (cb, cb_alpha), (nm, nm_alpha) = hsv(colourblind), hsv(normal)
-        solid = (cb_alpha > 200) & (nm_alpha > 200)
-        hue_shift = np.median((nm[..., 0][solid] - cb[..., 0][solid] + 128) % 256 - 128)
-        scale = [np.median(nm[..., c][solid]) / np.median(cb[..., c][solid]) for c in (1, 2)]
+        (old, old_alpha), (new, new_alpha) = hsv(before), hsv(after)
+        solid = (old_alpha > 200) & (new_alpha > 200)
+        hue_shift = np.median((new[..., 0][solid] - old[..., 0][solid] + 128) % 256 - 128)
+        scale = [np.median(new[..., c][solid]) / np.median(old[..., c][solid]) for c in (1, 2)]
         src, alpha = hsv(source)
         out = np.stack([(src[..., 0] + hue_shift) % 256, src[..., 1] * scale[0], src[..., 2] * scale[1]], axis=-1)
         img = Image.fromarray(np.clip(out, 0, 255).astype(np.uint8), 'HSV').convert('RGBA')

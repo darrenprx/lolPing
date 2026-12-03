@@ -179,6 +179,14 @@ describe('wheel size', () => {
     expect(s.pingSizePx).toBe(DEFAULT_SETTINGS.pingSizePx);
     expect(s.emoteSizePx).toBe(DEFAULT_SETTINGS.emoteSizePx);
   });
+
+  it('draws pings in normal colours until colourblind colours are switched on', () => {
+    expect(normalizeSettings({}).colourblindPings).toBe(false);
+    expect(normalizeSettings({ colourblindPings: 'yes' }).colourblindPings).toBe(false);
+    const on = mergeSettings(DEFAULT_SETTINGS, rendererPatch({ colourblindPings: true }));
+    expect(on.colourblindPings).toBe(true);
+    expect(overlaySettings(on).colourblindPings).toBe(true);
+  });
 });
 
 describe('room settings', () => {
@@ -621,7 +629,7 @@ describe('helpers', () => {
 
   it('extracts overlay settings', () => {
     expect(overlaySettings(DEFAULT_SETTINGS)).toEqual({
-      pingSizePx: 110, pingDurationS: 3.2, keepLastPing: false, volume: 70, muted: false, tickSound: true,
+      pingSizePx: 110, pingDurationS: 3.2, keepLastPing: false, colourblindPings: false, volume: 70, muted: false, tickSound: true,
       wheelSizePx: 600, wheel: ['danger', 'push', 'omw', 'allin', 'assist', 'needvision', 'missing', 'enemyvision'], clickPingId: 'generic',
       emoteWheel: [...DEFAULT_EMOTE_WHEEL], clickEmoteId: DEFAULT_CLICK_EMOTE, emoteSizePx: 150, emoteSound: true, customEmotes: [],
       danmakuSizePx: 22, danmakuSpeed: 1,
