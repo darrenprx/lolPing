@@ -106,6 +106,11 @@ describe('pdfAssetDirs', () => {
 });
 
 describe('readDocument: PDF', () => {
+  // The first read loads pdfjs, which alone can take over 5 s on a busy CI runner; each test then times only its read.
+  beforeAll(async () => {
+    await readPdfBuffer('warm.pdf', buildPdf(['warm']));
+  }, 60_000);
+
   it('reads PDF pages with their numbers', async () => {
     const doc = await readDocument(write('two.pdf', buildPdf(['Hello first page', 'Second page here'])));
     expect(doc.kind).toBe('pdf');
