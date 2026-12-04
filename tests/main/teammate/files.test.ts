@@ -1,7 +1,7 @@
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { zipSync } from 'fflate';
+import { strFromU8, zipSync } from 'fflate';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -28,6 +28,18 @@ const failure = async (p: Promise<unknown>): Promise<FileReadError> => {
     return e as FileReadError;
   }
   throw new Error('expected a FileReadError');
+};
+
+/** A small zip whose central directory claims these unpacked sizes, as a zip bomb's does, without the bytes. */
+const claimingSizes = (sizes: Record<string, number>): Uint8Array => {
+  const zip = zipSync(Object.fromEntries(Object.keys(sizes).map((name) => [name, new Uint8Array(10)])));
+  const view = new DataView(zip.buffer, zip.byteOffset, zip.byteLength);
+  for (let i = 0; i + 46 <= zip.length; i++) {
+    if (view.getUint32(i, true) !== 0x02014b50) continue; // a central directory entry
+    const name = strFromU8(zip.subarray(i + 46, i + 46 + view.getUint16(i + 28, true)));
+    view.setUint32(i + 24, sizes[name] ?? 10, true);
+  }
+  return zip;
 };
 
 beforeAll(() => {
@@ -212,16 +224,16 @@ describe('readDocument: Office', () => {
   });
 
   it('says tooBig for a zip that unpacks past the budget instead of missing its text', async () => {
-    const mb = (n: number): Uint8Array => new Uint8Array(n * 1024 * 1024);
-    const one = zipSync({ 'word/document.xml': mb(101) }, { level: 1 });
+    const mb = (n: number): number => n * 1024 * 1024;
+    const one = claimingSizes({ 'word/document.xml': mb(101) });
     const err = await failure(readDocument(write('bomb.docx', one)));
     expect(err.code).toBe('tooBig');
     expect(err.message).toContain('word/document.xml');
-    const two = zipSync({
-      'xl/workbook.xml': new Uint8Array(10),
+    const two = claimingSizes({
+      'xl/workbook.xml': 10,
       'xl/worksheets/sheet1.xml': mb(60),
       'xl/worksheets/sheet2.xml': mb(60),
-    }, { level: 1 });
+    });
     expect((await failure(readDocument(write('bomb.xlsx', two)))).code).toBe('tooBig');
   });
 
