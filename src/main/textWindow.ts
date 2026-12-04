@@ -13,6 +13,7 @@ let win: BrowserWindow | null = null;
 let at: Point = { x: 0, y: 0 };
 let text: TextBoxText | null = null;
 let submit: ((raw: string, at: Point) => TextAnswer) | null = null;
+let raise: (w: BrowserWindow) => void = () => undefined;
 const goneListeners: Array<() => void> = [];
 
 export function onTextWindowGone(cb: () => void): void {
@@ -28,9 +29,16 @@ export function closeTextWindow(): void {
   if (win && !win.isDestroyed()) win.close();
 }
 
-/** `onSubmit` answers what the box typed: 'sent' closes it, anything else keeps it open with that hint. */
-export function registerTextWindow(onSubmit: (raw: string, at: Point) => TextAnswer): void {
+/**
+ * `onSubmit` answers what the box typed: 'sent' closes it, anything else keeps it open with that hint. `bringToFront`
+ * runs after the box is shown and focused, for a system that may still keep the keyboard elsewhere (#139).
+ */
+export function registerTextWindow(
+  onSubmit: (raw: string, at: Point) => TextAnswer,
+  bringToFront: (w: BrowserWindow) => void = () => undefined,
+): void {
   submit = onSubmit;
+  raise = bringToFront;
   ipcMain.handle(TEXT_CH.submit, (event, raw: unknown): TextAnswer => {
     if (win?.webContents !== event.sender || typeof raw !== 'string' || !submit) return 'unknown';
     const answer = submit(raw, at);
@@ -48,6 +56,7 @@ export function openTextWindow(point: Point, strings: TextBoxText): void {
   if (win && !win.isDestroyed()) {
     win.show();
     win.focus();
+    raise(win);
     return;
   }
   at = point;
@@ -103,6 +112,7 @@ function setup(w: BrowserWindow): void {
   w.once('ready-to-show', () => {
     w.show();
     w.focus();
+    raise(w);
   });
   const closeIfAlive = (): void => {
     if (!w.isDestroyed()) w.close();

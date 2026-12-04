@@ -24,6 +24,7 @@ constexpr UINT kWmInject = WM_APP + 2;
 Decision* g_decision = nullptr;
 Output* g_out = nullptr;
 DWORD g_hookThreadId = 0;
+DWORD g_parentPid = 0;  // lolPing's main process, which owns every lolPing window
 // Injects waiting to run on the hook thread's message loop. Hook callbacks and that loop share one
 // thread, so no lock is needed; only that thread touches this.
 std::vector<Inject> g_pendingInjects;
@@ -335,6 +336,24 @@ HANDLE openParent() {
   return parent;
 }
 
+// Windows refuses SetForegroundWindow to lolPing when the keys that opened its text box came to this hook instead
+// (#139): Electron's focus() then only activates the box inside lolPing, and typing stays in the app in front.
+// A process that has just sent input may set the foreground window, so send one empty mouse input first. Its own
+// thread, so the hook thread is never kept waiting; only lolPing's own windows are raised.
+void focusWindow(uint64_t handle) {
+  const HWND hwnd = reinterpret_cast<HWND>(static_cast<uintptr_t>(handle));
+  DWORD pid = 0;
+  if (g_parentPid == 0 || !IsWindow(hwnd) || GetWindowThreadProcessId(hwnd, &pid) == 0 || pid != g_parentPid) return;
+  std::thread([hwnd] {
+    if (GetForegroundWindow() == hwnd) return;
+    INPUT in{};
+    in.type = INPUT_MOUSE;
+    in.mi.dwExtraInfo = kSelfMarker;  // no flags: moves and clicks nothing; the decision skips our own input
+    SendInput(1, &in, sizeof(in));
+    SetForegroundWindow(hwnd);
+  }).detach();
+}
+
 // Electron is gone: ask the hook thread to quit, and if it hasn't within 2 s (wedged in a hook callback),
 // end the process. A helper left behind keeps its global hooks and slows every input event.
 void quitWhenOrphaned(DWORD hookThreadId) {
@@ -376,6 +395,7 @@ int runHooks(Output& out) {
   reader.detach();
   // stdin alone can miss Electron's death: another process may hold the pipe open.
   if (const HANDLE parent = openParent()) {
+    g_parentPid = GetProcessId(parent);
     std::thread([threadId, parent] {
       WaitForSingleObject(parent, INFINITE);
       quitWhenOrphaned(threadId);
@@ -399,6 +419,7 @@ int runHooks(Output& out) {
         case Command::Kind::StaleWatch: apply(decision.setStaleWatch(c.flag)); break;
         case Command::Kind::ForegroundApp: g_out->foregroundApp(foregroundAppName()); break;
         case Command::Kind::AppList: g_out->appList(runningApps()); break;
+        case Command::Kind::FocusWindow: focusWindow(c.window); break;
         case Command::Kind::Shutdown: PostQuitMessage(0); break;
         default: out.error("invalid command: " + *text); break;
       }

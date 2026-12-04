@@ -47,7 +47,7 @@ void Output::emit(const Emit& e) { line(formatEmit(e)); }
 
 // Version 7: the config takes the skipped-app list, and the foregroundApp and appList events
 // and the getForegroundApp and getAppList commands are new.
-void Output::ready() { line("{\"type\":\"ready\",\"version\":7}"); }
+void Output::ready() { line("{\"type\":\"ready\",\"version\":8}"); }
 
 void Output::foregroundApp(const std::string& name) {
   line("{\"type\":\"foregroundApp\",\"name\":\"" + jsonEscape(name) + "\"}");

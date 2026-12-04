@@ -58,6 +58,7 @@ int runSimulate(Output& out) {
       // The simulator has no programs running: answer so the app doesn't wait out its timeout.
       case Command::Kind::ForegroundApp: out.foregroundApp(""); break;
       case Command::Kind::AppList: out.appList({}); break;
+      case Command::Kind::FocusWindow: break;  // and no windows to bring to the front
       case Command::Kind::SimEvent: report(out, d.onEvent(c.event), true); break;
       case Command::Kind::SimTick: report(out, d.tick(c.timeMs), true); break;
       case Command::Kind::Invalid: out.error("invalid command: " + line); break;

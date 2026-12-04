@@ -34,7 +34,7 @@ describe('hook-helper --simulate', () => {
   it('announces itself first', async () => {
     const events = await simulate([]);
     expect(events[0]).toEqual({ type: 'ready', version: HELPER_VERSION });
-    expect(HELPER_VERSION).toBe(7);
+    expect(HELPER_VERSION).toBe(8);
   });
 
   it('opens and releases the wheel on Alt+drag', async () => {
@@ -182,6 +182,11 @@ describe('hook-helper --simulate', () => {
     expect(events.filter((e) => e.type !== 'ready')).toEqual([
       { type: 'foregroundApp', name: '' }, { type: 'appList', apps: [] },
     ]);
+  });
+
+  it('takes a window to bring to the front without an error', async () => {
+    const events = await simulate([{ type: 'focusWindow', hwnd: 4196478 }]);
+    expect(events.filter((e) => e.type !== 'ready')).toEqual([]);
   });
 
   it('reports invalid commands as errors', async () => {

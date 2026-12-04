@@ -15,9 +15,17 @@ vi.mock('electron', async () => {
       h.levels.push(level);
     }
 
+    shown = false;
+
     isDestroyed(): boolean {
       return this.destroyed;
     }
+
+    show(): void {
+      this.shown = true;
+    }
+
+    focus(): void {}
 
     close(): void {
       this.destroyed = true;
@@ -62,6 +70,24 @@ async function openTextBox(): Promise<void> {
   expect(h.levels).toEqual([h.isMac ? 'floating' : 'screen-saver']);
   closeTextWindow();
 }
+
+describe('text window focus', () => {
+  it('brings the box to the front once it is shown, and again when asked to open while open', async () => {
+    const { closeTextWindow, openTextWindow, registerTextWindow, textWindow } = await import('../../src/main/textWindow');
+    const raised: Array<{ shown: boolean }> = [];
+    registerTextWindow(() => 'sent', (w) => raised.push(w as unknown as { shown: boolean }));
+    const strings = { placeholder: '', hint: '', unknown: '', votesOff: '' };
+    openTextWindow({ x: 100, y: 100 }, strings);
+    const w = textWindow() as unknown as { shown: boolean; emit: (e: string) => boolean };
+    expect(raised).toEqual([]);
+    w.emit('ready-to-show');
+    expect(raised).toEqual([w]);
+    expect(w.shown).toBe(true);
+    openTextWindow({ x: 100, y: 100 }, strings);
+    expect(raised).toEqual([w, w]);
+    closeTextWindow();
+  });
+});
 
 describe('text window always-on-top level', () => {
   it('leaves the macOS IME candidate window above the text box', async () => {

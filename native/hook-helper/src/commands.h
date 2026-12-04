@@ -7,9 +7,12 @@
 namespace lp {
 
 struct Command {
-  enum class Kind { Invalid, Config, SetEnabled, Suspend, Shutdown, StaleWatch, ForegroundApp, AppList, SimEvent, SimTick } kind = Kind::Invalid;
+  enum class Kind {
+    Invalid, Config, SetEnabled, Suspend, Shutdown, StaleWatch, ForegroundApp, AppList, FocusWindow, SimEvent, SimTick
+  } kind = Kind::Invalid;
   Config config;      // Config
   bool flag = false;  // SetEnabled / Suspend / StaleWatch
+  uint64_t window = 0;  // FocusWindow: the window handle
   InputEvent event;   // SimEvent
   uint64_t timeMs = 0;  // SimEvent / SimTick
 };

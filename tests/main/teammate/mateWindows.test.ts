@@ -217,6 +217,19 @@ describe('MateWindows', () => {
     expect(b.y + b.height).toBeLessThanOrEqual(1040);
   });
 
+  it('brings the words box to the front once it is shown, and no other window', () => {
+    const raised: unknown[] = [];
+    const own = new mod.MateWindows((w) => raised.push(w));
+    own.showBubble({ x: 10, y: 10 }, bubble);
+    own.showWords({ x: 10, y: 10 }, words);
+    const [b, w] = h.windows;
+    expect(raised).toEqual([]);
+    w.emit('ready-to-show');
+    b.webContents.emit('did-finish-load');
+    expect([w.visible, w.focused]).toEqual([true, 1]);
+    expect(raised).toEqual([w]);
+  });
+
   it('cancels the words box when it loses focus, and closes it', async () => {
     mate.showWords({ x: 10, y: 10 }, words);
     const w = h.windows[0];

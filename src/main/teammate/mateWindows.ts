@@ -87,7 +87,8 @@ export class MateWindows extends EventEmitter {
    *  restarting it. */
   private readonly shows = { consent: 0, form: 0 };
 
-  constructor() {
+  /** `raise` runs after the words box is shown and focused, for a system that may still keep the keyboard elsewhere (#139). */
+  constructor(private readonly raise: (w: BrowserWindow) => void = () => undefined) {
     super();
     ipcMain.on(TEAMMATE_CH.action, this.onAction);
     ipcMain.on(TEAMMATE_CH.size, this.onSize);
@@ -220,6 +221,7 @@ export class MateWindows extends EventEmitter {
     w.once('ready-to-show', () => {
       w.show();
       w.focus();
+      this.raise(w);
     });
   }
 

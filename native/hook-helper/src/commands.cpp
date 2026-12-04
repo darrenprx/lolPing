@@ -106,6 +106,11 @@ Command parseCommand(const std::string& line, const Config& current) {
     c.kind = Command::Kind::ForegroundApp;
   } else if (type == "getAppList") {
     c.kind = Command::Kind::AppList;
+  } else if (type == "focusWindow") {
+    const long long hwnd = getInt(m, "hwnd", 0);
+    if (hwnd <= 0) return c;
+    c.kind = Command::Kind::FocusWindow;
+    c.window = static_cast<uint64_t>(hwnd);
   } else if (type == "shutdown") {
     c.kind = Command::Kind::Shutdown;
   } else if (type == "sim") {

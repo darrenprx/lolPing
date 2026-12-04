@@ -1522,6 +1522,15 @@ static void test_parse_config_panel_key() {
   CHECK(list.kind == Command::Kind::AppList);
 }
 
+static void test_parse_focus_window() {
+  const Config cur;
+  const Command c = parseCommand(R"({"type":"focusWindow","hwnd":4196478})", cur);
+  CHECK(c.kind == Command::Kind::FocusWindow && c.window == 4196478);
+  CHECK(parseCommand(R"({"type":"focusWindow"})", cur).kind == Command::Kind::Invalid);
+  CHECK(parseCommand(R"({"type":"focusWindow","hwnd":0})", cur).kind == Command::Kind::Invalid);
+  CHECK(parseCommand(R"({"type":"focusWindow","hwnd":"x"})", cur).kind == Command::Kind::Invalid);
+}
+
 static void test_json_parses_flat_objects() {
   std::map<std::string, std::string> m;
   CHECK(parseFlatJson(R"({"type":"config","enabled":true,"dragThresholdPx":8,"trigger":"alt"})", m));
@@ -2091,6 +2100,7 @@ int main() {
   test_parse_config_emote_fields();
   test_parse_config_text_hotkey();
   test_parse_config_panel_key();
+  test_parse_focus_window();
   test_output_never_blocks_producer();
   test_alt_drag_opens_wheel_and_releases();
   test_plain_click_passes_through();

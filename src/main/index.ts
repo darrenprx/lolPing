@@ -1,5 +1,6 @@
 import {
   app, clipboard, ClipboardItem, dialog, Menu, nativeImage, powerMonitor, safeStorage, screen, shell, systemPreferences,
+  type BrowserWindow,
 } from 'electron';
 import { execFile, spawn } from 'node:child_process';
 import { randomBytes, randomInt } from 'node:crypto';
@@ -75,6 +76,7 @@ import { StaleWatcher } from './teammate/staleWatcher';
 import { UsageLog } from './teammate/usage';
 import { onSettingsWindowGone, openSettingsWindow, settingsWindow } from './settingsWindow';
 import { closeTextWindow, onTextWindowGone, openTextWindow, registerTextWindow, textWindow } from './textWindow';
+import { windowHandle } from './windowHandle';
 import { AppTray, trayUpdateFrom, type TrayMode } from './tray';
 import { trayUpdateHandlers } from './trayUpdate';
 import { MacBackend, RELEASES_API } from './updateMac';
@@ -260,6 +262,11 @@ function start(): void {
   );
   overlays.start();
   const bridge = new InputBridge({ command: helperExePath() });
+  // Windows: the keys that open the text and words boxes go to the helper, so Windows won't let lolPing take the
+  // keyboard with focus() alone (#139). The helper may, having just sent input.
+  const bringToFront = (w: BrowserWindow): void => {
+    if (PLATFORM === 'win') bridge.send({ type: 'focusWindow', hwnd: windowHandle(w.getNativeWindowHandle()) });
+  };
   // An image file's own icon where the platform can read one (Windows); anywhere else this settles null. The small
   // size is native 16px: what the dropdown shows, without a blurry downscale from 32. ApplicationFrameHost.exe has
   // no icon of its own, so its icon is the system's default program icon - the copy an icon-less exe embeds.
@@ -716,7 +723,7 @@ function start(): void {
       default:
         return 'sent'; // nothing usable was typed: just close
     }
-  });
+  }, bringToFront);
   onTextWindowGone(() => {
     textOpen = false;
     syncSuspended();
@@ -936,7 +943,7 @@ function start(): void {
     });
     const usage = new UsageLog(join(dir, 'usage.json'), Date.now);
     const context = new ContextClient({ command: contextHelperPath() }); // context-helper starts on the first capture
-    const windows = new MateWindows();
+    const windows = new MateWindows(bringToFront);
     // Chinese PDFs without their own character maps read as empty without pdfjs's CMaps.
     const pdf = pdfAssetDirs({
       packaged: app.isPackaged, resourcesPath: process.resourcesPath, appPath: app.getAppPath(),

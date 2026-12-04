@@ -10,8 +10,9 @@ export type WheelKind = 'ping' | 'emote' | 'ask';
  * 6 adds `askWords`, `scroll`, the `askDoubleTap` config field and the `staleWatch` command.
  * 7 adds the app-exception list: the `skipApps` config field, the `foregroundApp` and `appList` events
  * and the `getForegroundApp` and `getAppList` commands.
+ * 8 adds the `focusWindow` command (Windows).
  */
-export const HELPER_VERSION = 7;
+export const HELPER_VERSION = 8;
 
 /**
  * Messages the hook helper writes to stdout, one JSON object per line.
@@ -149,6 +150,8 @@ export type HelperCommand =
   | { type: 'staleWatch'; on: boolean }
   | { type: 'getForegroundApp' }
   | { type: 'getAppList' }
+  /** Windows: bring this lolPing window to the front, which focus() can't when the keys that opened it went to the helper. */
+  | { type: 'focusWindow'; hwnd: number }
   | { type: 'shutdown' };
 
 /**
