@@ -108,7 +108,8 @@ std::string fileDescription(const std::string& pathUtf8) {
   wchar_t* value = nullptr;
   UINT valueLen = 0;
   if (!VerQueryValueW(block.data(), key, reinterpret_cast<void**>(&value), &valueLen) || value == nullptr) return {};
-  const std::wstring wide(value, valueLen > 0 ? valueLen - 1 : 0);  // the length counts the NUL
+  // Up to the first NUL: some files report a length past it, padding included (Spotify's showed "Spotify\0" + junk).
+  const std::wstring wide(value, wcsnlen(value, valueLen));
   const int bytes = WideCharToMultiByte(CP_UTF8, 0, wide.data(), static_cast<int>(wide.size()), nullptr, 0, nullptr, nullptr);
   if (bytes <= 0) return {};
   std::string utf8(static_cast<size_t>(bytes), '\0');
