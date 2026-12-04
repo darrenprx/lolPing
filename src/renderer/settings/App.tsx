@@ -1,6 +1,6 @@
 import { Dropdown, FluentProvider, motionTokens, Option, webDarkTheme, webLightTheme } from '@fluentui/react-components';
 import {
-  ArrowMove24Regular, ArrowSync24Regular, CursorClick24Regular, DataPie24Regular, Games24Regular, Info24Regular, Keyboard24Regular, MusicNote224Regular, Pin24Regular,
+  ArrowMove24Regular, ArrowSync24Regular, Color24Regular, CursorClick24Regular, DataPie24Regular, Games24Regular, Info24Regular, Keyboard24Regular, MusicNote224Regular, Pin24Regular,
   Power24Regular, ResizeLarge24Regular, Rocket24Regular, Settings24Regular, Speaker224Regular, SpeakerMute24Regular,
   Apps24Regular, Timer24Regular, Cursor24Regular, Emoji24Regular, LocalLanguage24Regular, PeopleCommunity24Regular,
   Sparkle24Regular,
@@ -10,7 +10,7 @@ import { LANGUAGE_NAMES, LANGUAGE_PREFS, resolveLang, strings, type LanguagePref
 import type { AppStatus } from '../../shared/ipc';
 import { featureOn, type FeatureId } from '../../shared/features';
 import { hotkeyParts } from '../../shared/keys';
-import { ALL_PINGS, DEFAULT_CLICK_PING, DEFAULT_WHEEL, LOGO_TEXTURE, textureUrl, type PingId } from '../../shared/pings';
+import { ALL_PINGS, DEFAULT_CLICK_PING, DEFAULT_WHEEL, LOGO_TEXTURE, pingLook, textureUrl, type PingId } from '../../shared/pings';
 import { separateAskKey, triggerLabel, type Settings } from '../../shared/settings';
 import type { WheelPatch } from '../../shared/wheelLayout';
 import { api } from './api';
@@ -18,9 +18,11 @@ import { AboutSection } from './components/AboutSection';
 import { EmoteSection } from './components/EmoteSection';
 import { FeaturesSection } from './components/FeaturesSection';
 import { KeyCapture } from './components/KeyCapture';
+import { LinuxSetupCard } from './components/LinuxSetupCard';
 import { PermissionCard } from './components/PermissionCard';
 import { RoomSection } from './components/RoomSection';
 import { SettingRow, SliderRow, SwitchRow } from './components/rows';
+import { SkipApps } from './components/SkipApps';
 import { StatusCard } from './components/StatusCard';
 import { TeammateSection } from './components/TeammateSection';
 import { TriggerPicker } from './components/TriggerPicker';
@@ -111,7 +113,7 @@ function SettingsPage({ settings: s, status, update }: { settings: Settings; sta
   const mouseTrigger = s.trigger === 'mouse4' || s.trigger === 'mouse5';
   const customTrigger = typeof s.trigger === 'object';
   const pingPool: PoolItem<PingId>[] = ALL_PINGS.map((p) => ({
-    id: p.id, icon: textureUrl(p.icon), name: t.pingNames[p.id], badge: NEW_PINGS.has(p.id) ? t.wheelNew : undefined,
+    id: p.id, icon: textureUrl(pingLook(p, s.colourblindPings).icon), name: t.pingNames[p.id], badge: NEW_PINGS.has(p.id) ? t.wheelNew : undefined,
   }));
 
   const [entering, setEntering] = useState(true);
@@ -194,6 +196,7 @@ function SettingsPage({ settings: s, status, update }: { settings: Settings; sta
       }}>
         <h1 className="pageTitle">{t.pageTitle}</h1>
         {MAC && status.helper === 'noAccess' ? <PermissionCard stale={status.staleAccess === true} /> : null}
+        {status.linuxSetup ? <LinuxSetupCard command={status.linuxSetup.command} /> : null}
         <StatusCard settings={s} status={status} />
 
         <div className="section" id="trigger">{t.navTrigger}</div>
@@ -220,6 +223,9 @@ function SettingsPage({ settings: s, status, update }: { settings: Settings; sta
             description={t.gameCheckDesc}
             checked={s.gameCheck} onChange={(v) => void update({ gameCheck: v })} dim={off} />
         )}
+        {PLATFORM !== 'linux' && ( // the Linux helper can't read the foreground app yet, so a list would do nothing
+          <SkipApps apps={s.skipApps} dim={off} update={update} />
+        )}
 
         <div className="section" id="toggle">{t.navToggle}</div>
         <SettingRow icon={<Keyboard24Regular />} title={t.toggleShortcut} description={t.toggleShortcutDesc}>
@@ -243,6 +249,8 @@ function SettingsPage({ settings: s, status, update }: { settings: Settings; sta
           value={s.pingDurationS} format={(v) => `${v.toFixed(1)} s`} onChange={(v) => void update({ pingDurationS: v })} />
         <SwitchRow icon={<Pin24Regular />} title={t.keepLastPing} description={t.keepLastPingDesc}
           checked={s.keepLastPing} onChange={(v) => void update({ keepLastPing: v })} />
+        <SwitchRow icon={<Color24Regular />} title={t.colourblindPings} description={t.colourblindPingsDesc}
+          checked={s.colourblindPings} onChange={(v) => void update({ colourblindPings: v })} />
         <SliderRow limit="volume" icon={<Speaker224Regular />} title={t.volume} value={s.volume}
           format={(v) => `${v}`} onChange={(v) => void update({ volume: v })} dim={s.muted} />
         <SwitchRow icon={<SpeakerMute24Regular />} title={t.mute} checked={s.muted} onChange={(v) => void update({ muted: v })} />
@@ -267,7 +275,7 @@ function SettingsPage({ settings: s, status, update }: { settings: Settings; sta
         {featureOn(s, 'rooms') ? (
           <>
             <div className="section" id="room">{t.navRoom}</div>
-            <RoomSection settings={s} update={update} />
+            <RoomSection settings={s} update={update} lengthUnit={LENGTH_UNIT} />
           </>
         ) : null}
 
@@ -282,8 +290,10 @@ function SettingsPage({ settings: s, status, update }: { settings: Settings; sta
         <FeaturesSection settings={s} update={update} />
 
         <div className="section" id="app">{t.navApp}</div>
-        <SwitchRow icon={<Rocket24Regular />} title={t.launchAtStartup} description={t.launchAtStartupDesc}
-          checked={s.launchAtStartup} onChange={(v) => void update({ launchAtStartup: v })} />
+        {status.portable ? null : ( // a portable build can't register itself: its path moves with the folder
+          <SwitchRow icon={<Rocket24Regular />} title={t.launchAtStartup} description={t.launchAtStartupDesc}
+            checked={s.launchAtStartup} onChange={(v) => void update({ launchAtStartup: v })} />
+        )}
         <SettingRow icon={<LocalLanguage24Regular />} title={t.language} description={t.languageDesc}>
           <Dropdown
             style={{ minWidth: 170 }}

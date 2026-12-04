@@ -1,7 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parkedBounds } from '../../src/main/overlayManager';
 import type { EmoteArt } from '../../src/shared/emotes';
-import { OVERLAY_EMOTED, OVERLAY_IDLE, OVERLAY_PINGED } from '../../src/shared/ipc';
+import { OVERLAY_EMOTED, OVERLAY_IDLE, OVERLAY_PINGED, OVERLAY_POINTER } from '../../src/shared/ipc';
 import { DEFAULT_SETTINGS, overlaySettings } from '../../src/shared/settings';
 
 type Rect = { x: number; y: number; width: number; height: number };
@@ -22,6 +22,7 @@ const h = vi.hoisted(() => {
       hiddenInMissionControl: boolean;
       contentProtection: boolean[];
       visible: boolean;
+      ignoring: boolean[];
     }>,
     handlers: new Map<string, (event: unknown, raw: unknown) => void>(),
     isMac: false,
@@ -43,11 +44,24 @@ vi.mock('electron', async () => {
   const { EventEmitter: Emitter } = await import('node:events');
   class FakeWindow extends Emitter {
     static fromWebContents(wc: unknown): FakeWindow | null {
-      return (h.windows as unknown as FakeWindow[]).find((w) => w.webContents === wc) ?? null;
+      return (h.windows as unknown as FakeWindow[]).find((w) => w.contents === wc) ?? null;
     }
     x: number;
     bounds: Rect;
-    webContents = Object.assign(new Emitter(), { send: vi.fn() });
+    destroyed = false;
+    readonly contents = Object.assign(new Emitter(), {
+      send: vi.fn(),
+      isDestroyed: () => false,
+      crashed: false,
+      isCrashed(): boolean {
+        return this.crashed;
+      },
+    });
+    /** Like Electron, a destroyed window throws on every property read, though its page can still report a load. */
+    get webContents(): FakeWindow['contents'] {
+      if (this.destroyed) throw new TypeError('Object has been destroyed');
+      return this.contents;
+    }
     constructor(opts: Rect) {
       super();
       this.x = opts.x;
@@ -56,7 +70,11 @@ vi.mock('electron', async () => {
     }
     /** Every always-on-top level set on it, in order. */
     onTop: string[] = [];
-    setIgnoreMouseEvents(): void {}
+    /** Every setIgnoreMouseEvents call, in order. */
+    ignoring: boolean[] = [];
+    setIgnoreMouseEvents(ignore: boolean): void {
+      this.ignoring.push(ignore);
+    }
     setAlwaysOnTop(_flag: boolean, level: string): void {
       this.onTop.push(level);
     }
@@ -84,9 +102,11 @@ vi.mock('electron', async () => {
       return this.visible;
     }
     isDestroyed(): boolean {
-      return false;
+      return this.destroyed;
     }
-    destroy(): void {}
+    destroy(): void {
+      this.destroyed = true;
+    }
   }
   const screen = Object.assign(new Emitter(), {
     getAllDisplays: () => h.displays,
@@ -470,6 +490,20 @@ describe('OverlayManager remote and preview emotes', () => {
     expect(sent(0)[1][1]).toMatchObject({ art: { kind: 'custom', fx: 0 } }); // no fx on the message: the sender's plain pop, whatever we stored
   });
 
+  it('plays the League sound on a room member’s custom emote from our own copy, and none for a name we do not ship', () => {
+    const url = `lolping://emotes/${'a'.repeat(32)}.webp`;
+    const cached: EmoteArt = { kind: 'custom', url, animated: false, fx: 0 };
+    resolveArt.mockReturnValue(cached);
+    const from = { displayId: 1, x: 1, y: 1, ref: `c:${'a'.repeat(32)}`, peer: 'peer-1', tag: { name: 'Bob', color: 2 } };
+    mgr.spawnRemoteEmote({ ...from, snd: 'emote:facepalm' });
+    mgr.spawnRemoteEmote({ ...from, snd: 'emote:from_the_future' });
+    mgr.spawnRemoteEmote(from);
+    expect(sent(0)[0][1]).toMatchObject({ art: { kind: 'custom', soundKey: 'emote:facepalm' } });
+    expect(sent(0)[1][1]).toMatchObject({ art: { kind: 'custom' } });
+    expect((sent(0)[1][1] as { art: EmoteArt }).art).not.toHaveProperty('soundKey');
+    expect((sent(0)[2][1] as { art: EmoteArt }).art).not.toHaveProperty('soundKey');
+  });
+
   it('previews in the middle of the main display without sharing', () => {
     const shared = vi.fn();
     mgr.on('sharedEmote', shared);
@@ -478,6 +512,16 @@ describe('OverlayManager remote and preview emotes', () => {
     expect(sent(0)).toEqual([['emote:spawn', { owner: 'preview', art: art('nice', false), x: 960, y: 540 }]]);
     expect(sent(1)).toEqual([]);
     expect(shared).not.toHaveBeenCalled();
+  });
+
+  it('keeps the sender effect and sound when a screenshot group silences a repeated emote', () => {
+    const url = `lolping://emotes/${'a'.repeat(32)}.webp`;
+    resolveArt.mockReturnValue({ kind: 'custom', url, animated: false, fx: 0 });
+    mgr.spawnRemoteEmote({ displayId: 1, x: 5, y: 6, ref: `c:${'a'.repeat(32)}`, fx: 5,
+      snd: 'emote:facepalm', peer: 'peer-1', tag: { name: 'Bob', color: 2 }, silent: true });
+    expect(sent(0)).toEqual([['emote:spawn', { owner: 'peer-1', x: 5, y: 6, tag: { name: 'Bob', color: 2 },
+      art: { kind: 'custom', url, animated: false, fx: 5, soundKey: 'emote:facepalm' }, silent: true }]]);
+    expect(sent(1)).toEqual([['emote:clear', { owner: 'peer-1' }]]);
   });
 });
 
@@ -585,6 +629,26 @@ describe('OverlayManager stale display bounds', () => {
     mgr.toast('t', 'b');
     expect(h.windows[0].bounds).toBe(bounds); // untouched: no rebuild happened
     expect(sent(0)).toEqual([['wheel:open', { x: 100, y: 200, wheel: 'ping' }], ['toast:show', { title: 't', body: 'b' }]]);
+  });
+});
+
+describe('OverlayManager displays that come and go', () => {
+  it('ignores the load report of an overlay whose display went away while its page was loading (#142)', async () => {
+    const { screen } = await import('electron');
+    const second = h.windows[1] as unknown as { contents: { emit: (e: string) => boolean } };
+    h.displays.splice(1, 1);
+    screen.emit('display-removed');
+    expect(() => second.contents.emit('did-finish-load')).not.toThrow();
+  });
+
+  it('replaces an overlay whose page died before the next wheel, so the wheel shows without a restart', () => {
+    const first = h.windows[0] as unknown as { contents: { crashed: boolean }; destroyed: boolean };
+    first.contents.crashed = true;
+    mgr.handle({ type: 'wheelOpen', x: 100, y: 200, wheel: 'ping' });
+    expect(first.destroyed).toBe(true);
+    expect(h.windows).toHaveLength(3);
+    expect(sent(2)).toEqual([['wheel:open', { x: 100, y: 200, wheel: 'ping' }]]);
+    expect(h.windows[1].webContents.send).not.toHaveBeenCalledWith('wheel:open', expect.anything());
   });
 });
 
@@ -751,5 +815,80 @@ describe('OverlayManager capture exclusion', () => {
       other.setCaptureExcluded(true);
       expect(h.windows.map((w) => w.contentProtection)).toEqual([[], []]);
     }
+  });
+});
+
+describe('OverlayManager pointer mode', () => {
+  const ignoring = (i: number): boolean | undefined => h.windows[i].ignoring.at(-1);
+  const report = (i: number, x: number, y: number): void =>
+    h.handlers.get(OVERLAY_POINTER)!({ sender: h.windows[i].webContents }, { x, y });
+
+  const startLinux = async (): Promise<void> => {
+    h.windows.length = 0;
+    h.handlers.clear();
+    h.isLinux = true;
+    vi.resetModules();
+    const { OverlayManager } = await import('../../src/main/overlayManager');
+    mgr = new OverlayManager(overlaySettings(DEFAULT_SETTINGS), art);
+    mgr.start();
+  };
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('never takes mouse events off Linux', () => {
+    mgr.setPointerMode(true);
+    expect(h.windows.map((w) => w.ignoring)).toEqual([[true], [true]]);
+  });
+
+  it('takes mouse events on every overlay while on, and gives them back when off', async () => {
+    await startLinux();
+    mgr.setPointerMode(true);
+    expect([ignoring(0), ignoring(1)]).toEqual([false, false]);
+    mgr.setPointerMode(false);
+    expect([ignoring(0), ignoring(1)]).toEqual([true, true]);
+  });
+
+  it('gives them back after 10 seconds even if nothing says to', async () => {
+    vi.useFakeTimers();
+    await startLinux();
+    mgr.setPointerMode(true);
+    vi.advanceTimersByTime(9_999);
+    expect(ignoring(0)).toBe(false);
+    vi.advanceTimersByTime(1);
+    expect(ignoring(0)).toBe(true);
+  });
+
+  it.each([
+    ['a wheel cancel', { type: 'cancel' }],
+    ['a wheel release', { type: 'wheelRelease', x: 1, y: 1, wheel: 'ping' }],
+    ['a click', { type: 'click', x: 1, y: 1, wheel: 'ping' }],
+  ] as const)('gives them back on %s', async (_name, ev) => {
+    await startLinux();
+    mgr.setPointerMode(true);
+    mgr.handle(ev);
+    expect([ignoring(0), ignoring(1)]).toEqual([true, true]);
+  });
+
+  it('gives them back when the wheel is cancelled because the helper stopped', async () => {
+    await startLinux();
+    mgr.setPointerMode(true);
+    mgr.cancelWheel();
+    expect(ignoring(0)).toBe(true);
+  });
+
+  it('reports the pointer as a physical point, only while on', async () => {
+    await startLinux();
+    const seen = vi.fn();
+    mgr.on('pointer', seen);
+    report(1, 10, 20);
+    expect(seen).not.toHaveBeenCalled();
+    mgr.setPointerMode(true);
+    report(1, 10, 20);
+    report(0, Number.NaN, 5);
+    h.handlers.get(OVERLAY_POINTER)!({ sender: h.windows[0].webContents }, 'junk');
+    expect(seen).toHaveBeenCalledOnce();
+    expect(seen).toHaveBeenCalledWith({ x: 1930, y: 20 });
   });
 });

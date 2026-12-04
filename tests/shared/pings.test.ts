@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   ALL_PINGS, DEFAULT_WHEEL, DEFAULT_WHEEL_PINGS, FALLBACK_TEXTURE, LOGO_TEXTURE, allSoundNames, allTextureNames, pingById,
-  soundUrl, textureUrl,
+  pingLook, soundUrl, textureUrl, type PingDef,
 } from '../../src/shared/pings';
 
 const assets = resolve(__dirname, '../../assets');
@@ -57,19 +57,43 @@ describe('ping table', () => {
     expect(allTextureNames()).toContain(LOGO_TEXTURE);
   });
 
-  it('never draws a ping with a colourblind texture', () => {
-    // League's PingUpdate/Need/ icons at 128 px are the colourblind set: lime instead of teal, lemon instead of gold,
-    // blue instead of cyan, pink instead of red.
-    const colourblind = ['all_in', 'assist_me', 'caution', 'enemy_missing', 'enemy_vision', 'generic_ping', 'hold_ig',
-      'need_vision', 'omw', 'push', 'target', 'vision_cleared'];
+  // League's PingUpdate/Need/ icons at 128 px are the colourblind set: lime instead of teal, lemon instead of gold,
+  // blue instead of cyan, pink instead of red.
+  const NEED_ICONS = ['all_in', 'assist_me', 'caution', 'enemy_missing', 'enemy_vision', 'generic_ping', 'hold_ig',
+    'need_vision', 'omw', 'push', 'target', 'vision_cleared'];
+  const isColourblind = (name: string): boolean => /_cb/.test(name) || NEED_ICONS.includes(name);
+
+  it('never draws a ping with a colourblind texture while colourblind colours are off', () => {
     for (const name of [...ALL_PINGS.flatMap((p) => [p.icon, ...p.art]), FALLBACK_TEXTURE]) {
-      expect(name).not.toMatch(/_cb/);
-      expect(colourblind, name).not.toContain(name);
+      expect(isColourblind(name), name).toBe(false);
     }
   });
 
-  it('gives All In two clashing halves and every other ping one art image', () => {
-    for (const p of ALL_PINGS) expect(p.art.length).toBe(p.id === 'allin' ? 2 : 1);
+  it('draws every ping only with colourblind textures while colourblind colours are on', () => {
+    for (const p of ALL_PINGS) {
+      const look = pingLook(p, true);
+      for (const name of [look.icon, ...look.art]) expect(isColourblind(name), `${p.id}: ${name}`).toBe(true);
+      expect(look.color, p.id).not.toBe(p.color);
+    }
+  });
+
+  it('keeps a ping its id and sound in colourblind colours', () => {
+    expect(pingLook(pingById('danger') as PingDef, true)).toMatchObject({
+      id: 'danger', sound: 'SRP_12', icon: 'retreat_cb_128x128', art: ['retreat_cb_128x128'],
+    });
+    expect(pingLook(pingById('danger') as PingDef, false)).toBe(pingById('danger'));
+  });
+
+  it('gives All In two clashing halves and every other ping one art image, in both colour sets', () => {
+    for (const p of ALL_PINGS) {
+      expect(p.art.length).toBe(p.id === 'allin' ? 2 : 1);
+      expect(p.colourblind.art.length).toBe(p.id === 'allin' ? 2 : 1);
+    }
+  });
+
+  it('ships the colourblind textures with the build', () => {
+    const shipped = allTextureNames();
+    for (const p of ALL_PINGS) for (const name of [p.colourblind.icon, ...p.colourblind.art]) expect(shipped).toContain(name);
   });
 
   it('looks pings up by id', () => {

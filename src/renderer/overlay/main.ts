@@ -5,9 +5,10 @@ import {
   type EmoteArt, type EmoteRef,
 } from '../../shared/emotes';
 import {
-  DEFAULT_CLICK_PING, TICK_SOUND, allSoundNames, allTextureNames, pingById, pingsFor, soundUrl, textureUrl, type PingDef,
+  DEFAULT_CLICK_PING, TICK_SOUND, allSoundNames, allTextureNames, pingById, pingLook, pingsFor, soundUrl, textureUrl, type PingDef,
 } from '../../shared/pings';
 import { parseMateGlow, type MateMark, type PingTag } from '../../shared/ipc';
+import { leagueSoundKey } from '../../shared/leagueSounds';
 import type { WheelKind } from '../../shared/protocol';
 import { tagColorCss } from '../../shared/roomColors';
 import { DEFAULT_SETTINGS, overlaySettings, soundLevel, type OverlaySettings } from '../../shared/settings';
@@ -44,6 +45,8 @@ const glows = new GlowStage(pingLayer);
 let settings: OverlaySettings = overlaySettings(DEFAULT_SETTINGS);
 const [fallbackPing] = pingsFor([DEFAULT_CLICK_PING]);
 const volume = (): number => soundLevel(settings);
+/** The wheel's pings as this machine draws them. */
+const wheelPings = (): PingDef[] => pingsFor(settings.wheel).map((def) => pingLook(def, settings.colourblindPings));
 
 const tick = (): void => {
   if (settings.tickSound) sounds.play(TICK_SOUND, volume() * 0.5);
@@ -59,7 +62,8 @@ function localArt(ref: EmoteRef): EmoteArt {
   const custom = settings.customEmotes.find((c) => c.id === ref);
   if (!custom) return { kind: 'placeholder' };
   const hash = customHash(ref);
-  const sound = custom.sound ? { sound: customSoundUrl(hash) } : {};
+  const key = custom.leagueSound === undefined ? null : leagueSoundKey(custom.leagueSound);
+  const sound = custom.sound ? { sound: customSoundUrl(hash) } : key ? { soundKey: key } : {};
   return { kind: 'custom', url: custom.animated ? customAnimUrl(hash) : customStillUrl(hash), animated: custom.animated, ...sound, fx: custom.fx ?? 0 };
 }
 
@@ -77,7 +81,8 @@ function applySettings(s: OverlaySettings): void {
   if (!s.keepLastPing) dropKeptPing();
   pingWheel.setSize(s.wheelSizePx);
   emoteWheel.setSize(s.wheelSizePx);
-  pingWheel.setItems(pingsFor(s.wheel).map(pingItem));
+  texts.setDanmaku({ sizePx: s.danmakuSizePx, speed: s.danmakuSpeed });
+  pingWheel.setItems(wheelPings().map(pingItem));
   emoteWheel.setItems(s.emoteWheel.map((ref) => emoteItem(ref, s.customEmotes)));
   const { ping, emote } = centerIcons(s);
   pingWheel.setCenterIcon(ping);
@@ -90,7 +95,7 @@ function ping(def: PingDef, x: number, y: number, tag?: PingTag, keep = false, m
   // The teammate's kept receipt goes with mate:clear or mate:fade; it never replaces the user's own kept ping.
   const ours = keep && owner !== 'mate';
   if (ours) dropKeptPing();
-  const el = spawnPing(pingLayer, def, x, y, {
+  const el = spawnPing(pingLayer, pingLook(def, settings.colourblindPings), x, y, {
     sizePx: settings.pingSizePx, durationS: settings.pingDurationS, tag, keep, owner, label, thinking, tagOnly,
   });
   if (ours) keptPing = el;
@@ -124,7 +129,7 @@ function dressWheel(ask: boolean): void {
   pingSvg.classList.toggle('ask', ask);
   const { tag, labels, disabled } = settings.ask;
   pingSvg.style.setProperty('--ask', tagColorCss(tag.color, tag.rgb));
-  pingWheel.setItems(pingsFor(settings.wheel).map((def) => (ask ? { ...pingItem(def), label: labels[def.id] } : pingItem(def))));
+  pingWheel.setItems(wheelPings().map((def) => (ask ? { ...pingItem(def), label: labels[def.id] } : pingItem(def))));
   pingWheel.setDimmed(ask ? disabled : []);
   pingWheel.setCenterLabel(ask ? tag.name : null);
 }
@@ -134,6 +139,7 @@ function emote(owner: string, art: EmoteArt, x: number, y: number, tag?: PingTag
   if (!settings.emoteSound || silent) return;
   if (art.kind === 'bundled' && catalogEmote(art.slug)?.hasSound) sounds.play(`emote:${art.slug}`, volume());
   if (art.kind === 'custom' && art.sound) void sounds.playUrl(art.sound, volume());
+  else if (art.kind === 'custom' && art.soundKey) sounds.play(art.soundKey, volume());
 }
 
 const wheelOf = (p: { wheel?: WheelKind }): Wheel => (p.wheel === 'emote' ? emoteWheel : pingWheel);
@@ -198,6 +204,20 @@ const idle = new IdleWatch(
   () => !pingWheel.isOpen && !emoteWheel.isOpen && layers.every((l) => l.childElementCount === 0),
   (v) => window.overlay.reportIdle(v),
 );
+// While the helper wants the pointer (Linux evdev), main lets this window take mouse events: say where it is, once a frame.
+let pointerAt: { x: number; y: number } | null = null;
+const sendPointer = (e: PointerEvent): void => {
+  const first = pointerAt === null;
+  pointerAt = { x: e.clientX, y: e.clientY };
+  if (!first) return;
+  requestAnimationFrame(() => {
+    if (pointerAt) window.overlay.reportPointer(pointerAt.x, pointerAt.y);
+    pointerAt = null;
+  });
+};
+document.addEventListener('pointermove', sendPointer);
+document.documentElement.addEventListener('pointerenter', sendPointer);
+
 const changes = new MutationObserver(() => idle.check());
 for (const l of layers) changes.observe(l, { childList: true });
 for (const svg of [pingSvg, emoteSvg]) changes.observe(svg, { attributes: true, attributeFilter: ['class'] });

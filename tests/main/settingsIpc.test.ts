@@ -169,6 +169,32 @@ describe('settings IPC', () => {
     expect(readdirSync(library.dir)).toEqual([`${hash}.webp`]);
   });
 
+  it('gives one of our emotes a League sound in place of its file, and the other way round', async () => {
+    const s = still(6);
+    const hash = idOf(s).slice(2);
+    await call(SETTINGS_CH.emoteImport, { name: 'cat', still: s });
+    const sound = new Uint8Array(300).fill(1);
+    sound.set(ascii('OggS'));
+    await call(SETTINGS_CH.emoteSound, idOf(s), sound);
+    await call(SETTINGS_CH.emoteLeagueSound, idOf(s), 'ping:danger');
+    expect(store.get().customEmotes).toEqual([{ id: idOf(s), name: 'cat', animated: false, leagueSound: 'ping:danger' }]);
+    expect(readdirSync(library.dir)).toEqual([`${hash}.webp`]);
+    await call(SETTINGS_CH.emoteSound, idOf(s), sound);
+    expect(store.get().customEmotes).toEqual([{ id: idOf(s), name: 'cat', animated: false, sound: true }]);
+    await call(SETTINGS_CH.emoteLeagueSound, idOf(s), 'emote:facepalm');
+    await call(SETTINGS_CH.emoteSound, idOf(s), null); // "No sound" takes either away
+    expect(store.get().customEmotes).toEqual([{ id: idOf(s), name: 'cat', animated: false }]);
+  });
+
+  it('refuses a League sound we do not ship, or for an emote that is not ours', async () => {
+    const s = still(7);
+    await call(SETTINGS_CH.emoteImport, { name: 'x', still: s });
+    for (const ref of ['emote:from_the_future', 'danger', null, 7]) await call(SETTINGS_CH.emoteLeagueSound, idOf(s), ref);
+    await call(SETTINGS_CH.emoteLeagueSound, `c:${'ab'.repeat(16)}`, 'ping:danger');
+    await call(SETTINGS_CH.emoteLeagueSound, 'facepalm', 'ping:danger');
+    expect(store.get().customEmotes).toEqual([{ id: idOf(s), name: 'x', animated: false }]);
+  });
+
   it('refuses a sound for an emote that is not ours, or that is not sound bytes', async () => {
     const s = still(5);
     await call(SETTINGS_CH.emoteImport, { name: 'x', still: s });
@@ -491,5 +517,41 @@ describe('teammate IPC without keys', () => {
     expect(await call(SETTINGS_CH.teammateStatus)).toMatchObject({ screenAccess: false });
     await call(SETTINGS_CH.teammateOpenScreen);
     expect(opened).toBe(1);
+  });
+});
+
+describe('Linux setup IPC', () => {
+  const register = (platform: 'win' | 'linux', status: object, linuxSetup: () => Promise<unknown>): void => {
+    h.handlers.clear();
+    registerSettingsIpc({
+      store, library, text: () => strings('en'), platform, room: {}, getStatus: () => status, linuxSetup,
+    } as unknown as SettingsIpcDeps);
+  };
+
+  it('runs the setup only on Linux while the helper says it needs setup', async () => {
+    const run = vi.fn(async () => ({ ok: true }));
+    register('linux', { linuxSetup: { command: 'x' } }, run);
+    expect(await call(SETTINGS_CH.linuxSetup)).toEqual({ ok: true });
+    expect(run).toHaveBeenCalledOnce();
+  });
+
+  it('refuses on other platforms and when no setup is needed', async () => {
+    const run = vi.fn(async () => ({ ok: true }));
+    register('win', { linuxSetup: { command: 'x' } }, run);
+    expect(await call(SETTINGS_CH.linuxSetup)).toEqual({ ok: false, reason: 'unavailable' });
+    register('linux', {}, run);
+    expect(await call(SETTINGS_CH.linuxSetup)).toEqual({ ok: false, reason: 'unavailable' });
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('runs one setup at a time', async () => {
+    let release: () => void = () => undefined;
+    const run = vi.fn(() => new Promise<unknown>((resolve) => { release = () => resolve({ ok: true }); }));
+    register('linux', { linuxSetup: { command: 'x' } }, run);
+    const first = call(SETTINGS_CH.linuxSetup);
+    expect(await call(SETTINGS_CH.linuxSetup)).toEqual({ ok: false, reason: 'unavailable' });
+    release();
+    expect(await first).toEqual({ ok: true });
+    expect(run).toHaveBeenCalledOnce();
   });
 });

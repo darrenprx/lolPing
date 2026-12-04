@@ -8,8 +8,10 @@ export type WheelKind = 'ping' | 'emote' | 'ask';
 /**
  * The helper's `ready` version this build expects. 5: the ask key, `"wheel":"ask"` and `triggerUp`.
  * 6 adds `askWords`, `scroll`, the `askDoubleTap` config field and the `staleWatch` command.
+ * 7 adds the app-exception list: the `skipApps` config field, the `foregroundApp` and `appList` events
+ * and the `getForegroundApp` and `getAppList` commands.
  */
-export const HELPER_VERSION = 6;
+export const HELPER_VERSION = 7;
 
 /**
  * Messages the hook helper writes to stdout, one JSON object per line.
@@ -17,7 +19,16 @@ export const HELPER_VERSION = 6;
  */
 export type HelperEvent =
   | { type: 'ready'; version: number }
-  | { type: 'wheelOpen' | 'wheelMove' | 'wheelRelease' | 'click'; x: number; y: number; wheel: WheelKind }
+  | {
+      type: 'wheelOpen' | 'wheelMove' | 'wheelRelease' | 'click';
+      x: number;
+      y: number;
+      wheel: WheelKind;
+      /** Linux evdev only: x and y are raw mouse counts since the gesture's press, not screen coordinates. */
+      rel?: boolean;
+    }
+  /** Linux evdev only: the helper wants (true) or no longer wants (false) the overlays to see the pointer. */
+  | { type: 'pointer'; want: boolean }
   | { type: 'cancel' }
   | { type: 'toggled'; enabled: boolean }
   | { type: 'textRequested' }
@@ -28,6 +39,8 @@ export type HelperEvent =
   | { type: 'askWords'; x: number; y: number }
   /** A scroll while the stale watch is on; the helper sends at most one per 100 ms. */
   | { type: 'scroll'; x: number; y: number }
+  | { type: 'foregroundApp'; name: string }
+  | { type: 'appList'; apps: { name: string; path: string; desc: string }[] }
   | { type: 'error'; message: string; code?: string }
   | { type: 'sim'; swallow: boolean; inject: string };
 
@@ -62,11 +75,26 @@ export function parseHelperLine(line: string): HelperEvent | null {
       return { type: 'textRequested' };
     case 'panel':
       return typeof o.show === 'boolean' ? { type: 'panel', show: o.show } : null;
+    case 'pointer':
+      return typeof o.want === 'boolean' ? { type: 'pointer', want: o.want } : null;
     case 'triggerUp':
       return isWheel(o.wheel) ? { type: 'triggerUp', wheel: o.wheel } : null;
     case 'askWords':
     case 'scroll':
       return isInt(o.x) && isInt(o.y) ? { type: o.type, x: o.x, y: o.y } : null;
+    case 'foregroundApp':
+      return typeof o.name === 'string' ? { type: 'foregroundApp', name: o.name } : null;
+    case 'appList': {
+      if (!Array.isArray(o.apps)) return null;
+      const apps: { name: string; path: string; desc: string }[] = [];
+      for (const a of o.apps.slice(0, 64)) {
+        const e = typeof a === 'object' && a !== null && !Array.isArray(a) ? a as Record<string, unknown> : null;
+        if (e && typeof e.name === 'string' && typeof e.path === 'string') {
+          apps.push({ name: e.name, path: e.path, desc: typeof e.desc === 'string' ? e.desc : '' });
+        }
+      }
+      return { type: 'appList', apps };
+    }
     case 'error':
       if (typeof o.message !== 'string') return null;
       return typeof o.code === 'string' ? { type: 'error', message: o.message, code: o.code } : { type: 'error', message: o.message };
@@ -77,7 +105,8 @@ export function parseHelperLine(line: string): HelperEvent | null {
     default:
       if (typeof o.type === 'string' && POINT_TYPES.has(o.type) && isInt(o.x) && isInt(o.y)) {
         // Anything unknown (including no field, from a version 1 helper) is the ping wheel.
-        return { type: o.type as PointType, x: o.x, y: o.y, wheel: isWheel(o.wheel) ? o.wheel : 'ping' };
+        const point = { type: o.type as PointType, x: o.x, y: o.y, wheel: isWheel(o.wheel) ? o.wheel : 'ping' };
+        return o.rel === true ? { ...point, rel: true } : point;
       }
       return null;
   }
@@ -94,6 +123,8 @@ export type HelperCommand =
       clickPing: boolean;
       /** Fullscreen apps keep every click: no wheel gestures while one is in front. */
       gameCheck: boolean;
+      /** Comma-separated process names where lolPing stands down entirely. Empty: every app gets gestures. */
+      skipApps: string;
       /** 'off': no emote key, so no emote gestures. */
       emoteTrigger: HelperTrigger | 'off';
       emoteTriggerVk: number;
@@ -116,6 +147,8 @@ export type HelperCommand =
   | { type: 'suspend'; on: boolean }
   /** Report scrolls. Its own command, not a config field: a config cancels a gesture the user may be in. */
   | { type: 'staleWatch'; on: boolean }
+  | { type: 'getForegroundApp' }
+  | { type: 'getAppList' }
   | { type: 'shutdown' };
 
 /**
@@ -141,6 +174,7 @@ export function configCommand(
     triggerVk: typeof t === 'object' ? t.vk : 0,
     clickPing: s.clickPing || sameWords,
     gameCheck: s.gameCheck,
+    skipApps: s.skipApps.join(','),
     emoteTrigger: typeof e === 'object' ? 'vk' : e,
     emoteTriggerVk: typeof e === 'object' ? e.vk : 0,
     emoteClick: s.emoteClick && e !== 'off',

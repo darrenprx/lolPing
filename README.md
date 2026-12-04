@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  League of Legends pings and emotes for your whole desktop, on Windows and macOS.<br>
+  League of Legends pings and emotes for your whole desktop, on Windows and macOS, and experimentally on Linux.<br>
   Hold <b>Alt</b> (<b>⌥ Option</b> on a Mac), drag, and let go on a ping. The animation pops and the sound plays on top of any app, on any monitor.<br>
   Hold <b>Ctrl</b> (<b>⌃ Control</b> on a Mac) and drag for the emote wheel: League's emotes, or your own images.<br>
   Turn on the AI teammate and ping anything with <b>Win</b> (<b>⌘</b>) to have a model or a coding agent answer at that spot.
@@ -13,7 +13,8 @@
 
 <p align="center">
   <a href="https://github.com/darrenprx/lolPing/releases/latest"><b>Download for Windows</b></a> ·
-  <a href="https://github.com/darrenprx/lolPing/releases/latest"><b>Download for Mac</b></a> (Apple Silicon, experimental)
+  <a href="https://github.com/darrenprx/lolPing/releases/latest"><b>Download for Mac</b></a> (Apple Silicon, experimental) ·
+  <a href="https://github.com/darrenprx/lolPing/releases/latest"><b>Download for Linux</b></a> (x64, experimental)
 </p>
 
 <p align="center">
@@ -28,9 +29,15 @@ Pings and emotes show up in whole-screen capture, so friends watching your Disco
 
 ## Linux (experimental)
 
-This source tree includes an **X11 Linux port**, with AppImage and Debian package targets. It requires a genuine X11 session, XInput 2.1/XTest and a compositor. Wayland sessions, including XWayland inside Wayland, are not supported yet. Caps Lock triggers and automatic fullscreen-game detection are not available on Linux. Build with Node.js 22.12+, a C++20 compiler and `libx11-dev libxi-dev libxtst-dev`, then run `npm ci` and `npm run dist:linux`.
+lolPing runs on Linux x64 in X11 and Wayland sessions, as an AppImage or a `.deb`. Alt + drag and Ctrl + drag work as on Windows. Caps Lock triggers and automatic fullscreen-game detection are not available, and the AI teammate is off.
 
-See [Linux build, installation and testing instructions](docs/linux.md) for package usage, desktop shortcut conflicts, tray requirements, HiDPI behavior and manual updates. Upstream releases may not yet contain this port.
+- **Download:** `lolPing-<version>-x86_64.AppImage` or `lolPing-<version>-amd64.deb` from the [latest release](https://github.com/darrenprx/lolPing/releases/latest). On Debian and Ubuntu, `sudo apt install ./lolPing-<version>-amd64.deb` installs the package. lolPing doesn't update itself on Linux: download the next version from the releases page.
+- **X11:** nothing to set up.
+- **Wayland:** the input helper reads `/dev/input` and passes your input on through `/dev/uinput`. The `.deb` sets up that access when it installs. For the AppImage, lolPing shows a **Set up** button the first time (it asks for your password once), or you can run the command it shows.
+- **Build:** Node.js 22.12+, a C++20 compiler and `libx11-dev libxi-dev libxtst-dev`, then `npm ci` and `npm run dist:linux`. On Debian and Ubuntu, `sudo apt install ./release/lolPing-<version>-amd64.deb` installs the package.
+- **Privacy:** on Wayland the helper reads keyboard and mouse input on your computer to see wheel gestures. It doesn't save it and nothing leaves the computer.
+
+See [Linux build, installation and testing instructions](docs/linux.md) for the limits (touchpads, remote desktop, Flatpak), desktop shortcut conflicts, tray requirements, HiDPI behaviour and manual updates.
 
 ## Install
 
@@ -41,6 +48,12 @@ See [Linux build, installation and testing instructions](docs/linux.md) for pack
 3. lolPing opens its settings and moves to the tray. Hold Alt and drag anywhere to ping.
 
 lolPing is built for Windows 11, 64-bit. Windows 10 may work, but it isn't tested.
+
+#### Portable (no install)
+
+Download `lolPing-<version>-portable.exe` instead and run it from any folder, including a USB drive. It keeps its settings, emotes and caches in a `data` folder next to the `.exe`, so nothing is written to `%APPDATA%` or the registry. Two things differ from the installed version: it doesn't update itself (download the next version from the releases page and replace the `.exe`; the `data` folder carries over), and it can't launch at startup. The portable `.exe` unpacks to a temp folder on every start, so it opens a second or two slower than the installed version.
+
+A portable and an installed lolPing can run at the same time, each with its own settings. To make an unpacked copy (the `release/win-unpacked` folder of a `npm run dist`) portable, put an empty file named `portable.txt` next to `lolPing.exe`.
 
 ### macOS (experimental)
 
@@ -84,11 +97,12 @@ The wheel, from the top going clockwise: Danger, Push, On My Way, All In, Assist
 - **Trigger key:** Alt, Ctrl, Shift, Win, Caps Lock, Mouse 4, Mouse 5 or any other key (on a Mac: Option, Control, Shift, Command, Mouse 4, Mouse 5 or any other key). A custom key still types when tapped, but its letter appears when the key comes up, and holding it alone doesn't repeat.
 - **Alt + click places a ping:** off by default, so ordinary Alt + click shortcuts keep working. The ping is the one in the centre of the wheel editor (Generic unless you change it).
 - **Pause in fullscreen apps:** on by default. A fullscreen game keeps every click — trigger + click does nothing there — and gestures resume on the desktop and on other monitors. Windowed games aren't detected, and with an auto-hiding taskbar only borderless fullscreen counts. Windows only for now.
+- **App exceptions:** name apps (by process name, or captured from whatever is in front) where lolPing stands down entirely — gestures and hotkeys pass through, so Photoshop's Option + click colour picker and a Tab that toggles panels keep working. The enable / disable shortcut still works there. Windows and macOS only for now.
 - **Enable / disable shortcut:** must include Ctrl, Alt or Win (⌃, ⌥ or ⌘ on a Mac).
-- **Pings and sound:** size, duration, volume, mute and the wheel's tick sound. **Keep my last ping on screen** leaves your newest ping up until your next one or until you pause lolPing, for example to mark where you stopped reading.
+- **Pings and sound:** size, duration, volume, mute and the wheel's tick sound. **Keep my last ping on screen** leaves your newest ping up until your next one or until you pause lolPing, for example to mark where you stopped reading. **Colourblind colours** draws pings in League's colourblind set (pink, lime, yellow and blue); it only changes your own screen.
 - **Wheel:** adjust the size of both the ping and emote wheels, without changing placed pings or emotes. Drag any ping onto any slice, including Bait, Vision Cleared and the upside-down Enemy Missing, or onto the centre to make it the Alt + click ping. Click a ping to preview it. **Reset to default** brings back League's layout.
-- **Emotes:** the emote key (Ctrl by default, or off), **Ctrl + click places an emote** (off by default), emote size, emote sound and the emote wheel, which you edit like the ping wheel. **Add image…**, or dropping a file on the list, adds your own images: PNG, JPG, GIF or WebP, up to 24. Animated ones play on your screen only. The speaker on one of your images gives it a sound (MP3, OGG or WAV, up to 1 MB and 5 seconds), which plays on your computer only.
-- **Room:** your name and tag colour, how friends' text appears (at the spot they pointed at, or scrolling across the top as 弹幕), the **text shortcut** (Alt + T by default) and the **room panel key** (Tab by default). The text shortcut and the panel key reach other apps except while you are in a room.
+- **Emotes:** the emote key (Ctrl by default, or off), **Ctrl + click places an emote** (off by default), emote size, emote sound and the emote wheel, which you edit like the ping wheel. **Add image…**, or dropping a file on the list, adds your own images: PNG, JPG, GIF or WebP, up to 24. Animated ones play on your screen only. The speaker on one of your images gives it a sound: a League ping or emote sound, which friends hear too, or your own file (MP3, OGG or WAV, up to 1 MB and 5 seconds), which plays on your computer only.
+- **Room:** your name and tag colour, how friends' text appears (at the spot they pointed at, or scrolling across the top as 弹幕, with its own text size and speed), the **text shortcut** (Alt + T by default) and the **room panel key** (Tab by default). The text shortcut and the panel key reach other apps except while you are in a room.
 - **Features:** turns on the AI teammate (off by default, see [AI teammate](#ai-teammate)), and turns off the parts you don't use: emotes, and rooms with room text, votes and the room panel under it. A feature that is off has no keys, no settings section, sends nothing and ignores what friends send for it.
 - **Launch at Windows startup** (**Open at login** on a Mac): starts hidden in the tray or menu bar.
 - **Language:** follows the system display language, or pick English or 简体中文.
@@ -120,8 +134,8 @@ and migrates the previous room from older settings. Room codes are not published
 - **Same network:** the first time, Windows asks whether lolPing may use the network: allow it, and set your Wi‑Fi to **Private** (Windows blocks it on Public networks). A Mac asks to find devices on the local network.
 - **Different networks:** with **Allow internet connections** on (the default), friends anywhere join with the same code. Their pings travel through free public [Nostr](https://nostr.com) relays and take a moment longer than on a local network, which is still used whenever it works. Virtual LANs such as ZeroTier or Radmin VPN work too, and Tailscale users simply connect over the internet.
 - A ping lands on the display with the same number (1 is the primary display), or on display 1.
-- **Emotes** travel like pings: friends see yours on their own screen with your name under it. Your own images reach friends as a small still picture; animations and sounds stay on your computer. Friends' images are kept in a small cache on your computer. **Show friends' custom emotes** in Settings → Room turns this off both ways: nothing is sent or fetched, and friends' images show as "?". Friends on v0.4 or older don't see emotes, and the Room page says so under their names. Friends on older versions may not see newer message types.
-- **Text:** press **Alt + T** (**⌥T** on a Mac), type up to 120 characters and press **Enter**. Esc cancels. Friends see the line with your name, either at the spot where your pointer was or scrolling across the top of their screen, as they chose in Settings → Room. You see it too. `/ff`, `/noff` and `/ready` work as in League's chat and are not sent as text.
+- **Emotes** travel like pings: friends see yours on their own screen with your name under it. Your own images reach friends as a small still picture; animations and your own sound files stay on your computer. A League sound you picked for an image travels as its name, and friends play it from their own copy of lolPing (friends on 0.6.0 or older hear nothing). Friends' images are kept in a small cache on your computer. **Show friends' custom emotes** in Settings → Room turns this off both ways: nothing is sent or fetched, and friends' images show as "?". Friends on v0.4 or older don't see emotes, and the Room page says so under their names. Friends on older versions may not see newer message types.
+- **Text:** press **Alt + T** (**⌥T** on a Mac), type up to 120 characters and press **Enter**. Esc cancels. Friends see the line with your name, either at the spot where your pointer was or scrolling across the top of their screen, as they chose in Settings → Room. You see it too. `/ff`, `/noff` and `/ready` work as in League's chat and are not sent as text. Words after `/ff` or `/ready` say what the vote is about, for example `/ready ranked?`, and everyone sees them on the vote. Older versions show the vote without them.
 - **Votes:** `/ff` or the **Surrender** button on the panel starts a surrender vote. It passes when 70% of the people in the room say yes (4 of 5), and ends early once the result is clear. **Ready check** needs everyone to accept. **Kick** (the button on a person's row) removes someone when more than half of the others say yes. Votes last 60 seconds, a ready check 15. A missing answer counts as no. Answer a surrender or kick vote with the ✓ and ✗ at the right edge of your screen, and a ready check with Accept or Decline in the centre, which plays League's ready check sounds at your ping volume; they take clicks without taking focus from your game or app.
 - **Kick is best effort:** every app counts the votes itself, so a lost packet can leave someone in a room that others have left. A kicked person can join again by typing the room code again; to keep someone out, leave and create a new room.
 - **Room panel:** hold **Tab** to see everyone in the room, with their tag colour, whether they are on, paused, muted or can't see text and votes, and whether they are on your network or the internet. Click a name to post "<name> - Alive", as on League's scoreboard. The speaker button mutes one person. The **History** tab lists this session's text and vote results, up to 200 lines, and is cleared when you leave.
@@ -215,7 +229,7 @@ npm run dev
 
 ### Releasing
 
-Bump `version` in `package.json`, commit, then push a matching tag such as `v0.2.0`. The Release workflow creates the GitHub release as a draft. The Windows job attaches the installer, `latest.yml` and the installer's `.blockmap`, and the Mac job attaches the disk image. electron-updater needs both `latest.yml` and the `.blockmap` to update installed copies. A last job publishes the release once everything is attached.
+Bump `version` in `package.json`, commit, then push a matching tag such as `v0.2.0`. The Release workflow creates the GitHub release as a draft. The Windows job attaches the installer, `latest.yml` and the installer's `.blockmap`, the Mac job attaches the disk image, and the Linux job attaches the AppImage and the `.deb`. electron-updater needs both `latest.yml` and the `.blockmap` to update installed copies. A last job publishes the release once everything is attached.
 
 ## How it works
 

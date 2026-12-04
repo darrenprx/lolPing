@@ -3,6 +3,7 @@ import { join, resolve } from 'node:path';
 import { platformOf, type Platform } from '../shared/platform';
 import { APP_SCHEME } from './appProtocol';
 import { writeDiagnostic } from './diagnostics';
+import { portableDataDir } from './portable';
 
 export type Page = 'overlay' | 'settings' | 'text' | 'panel' | 'teammate' | 'shots';
 
@@ -26,6 +27,12 @@ export const contextHelperPath = (): string =>
     ? join(process.resourcesPath, CONTEXT_HELPER_FILE)
     : join(app.getAppPath(), 'native', 'hook-helper', 'build', CONTEXT_HELPER_FILE);
 
+/** The Linux input setup script: an extraResource in a package, build/linux/ in a source checkout. */
+export const linuxSetupScriptPath = (): string =>
+  app.isPackaged
+    ? join(process.resourcesPath, 'linux-input-setup.sh')
+    : join(app.getAppPath(), 'build', 'linux', 'linux-input-setup.sh');
+
 /** Files from build/ that ship as extraResources (the macOS menu bar icon). */
 export const buildResourcePath = (file: string): string =>
   app.isPackaged ? join(process.resourcesPath, file) : join(app.getAppPath(), 'build', file);
@@ -36,8 +43,18 @@ export const preloadPath = (name: Page): string => join(__dirname, '../preload',
 export const assetPath = (...parts: string[]): string =>
   app.isPackaged ? join(__dirname, '../renderer', ...parts) : join(app.getAppPath(), 'assets', ...parts);
 
+/**
+ * The data folder of a portable build (a `data` folder next to the executable), or null in an installed build.
+ * Decided once, before `app.ready`, from the launcher's environment or a `portable.txt` next to the executable.
+ */
+export const PORTABLE_DATA_DIR: string | null = portableDataDir({
+  env: process.env, execPath: process.execPath, packaged: app.isPackaged, platform: PLATFORM,
+});
+export const IS_PORTABLE = PORTABLE_DATA_DIR !== null;
+
+/** Settings, emotes and caches: Electron's appData/lolPing for an installed build, the `data` folder beside a portable one. */
 export const settingsDir = (): string => !app.isPackaged && process.env.LOLPING_TEST_SETTINGS
-  ? resolve(process.env.LOLPING_TEST_SETTINGS) : join(app.getPath('appData'), 'lolPing');
+  ? resolve(process.env.LOLPING_TEST_SETTINGS) : PORTABLE_DATA_DIR ?? join(app.getPath('appData'), 'lolPing');
 
 /** Where `page` is served from: the Vite dev server in development, lolping://app in production. `hash` is without the #. */
 export function pageUrl(page: Page, hash = ''): string {

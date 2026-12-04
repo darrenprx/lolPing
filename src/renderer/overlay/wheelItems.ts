@@ -1,5 +1,5 @@
 import { catalogEmote, customHash, customStillUrl, emoteIconUrl, type EmoteRef } from '../../shared/emotes';
-import { FALLBACK_TEXTURE, pingById, textureUrl, type PingDef, type PingId } from '../../shared/pings';
+import { FALLBACK_TEXTURE, pingById, pingLook, textureUrl, type PingDef, type PingId } from '../../shared/pings';
 import type { OverlaySettings } from '../../shared/settings';
 import type { WheelItem } from './wheel';
 
@@ -14,12 +14,14 @@ export function emoteItem(ref: EmoteRef, customEmotes: OverlaySettings['customEm
   return { key: ref, icon: UNKNOWN_ICON };
 }
 
-const pingIcon = (id: PingId): string => {
+const pingIcon = (id: PingId, colourblind: boolean): string => {
   const def = pingById(id);
-  return def ? textureUrl(def.icon) : UNKNOWN_ICON;
+  return def ? textureUrl(pingLook(def, colourblind).icon) : UNKNOWN_ICON;
 };
 
 /** What each wheel's centre shows: what trigger + click would place. */
-export function centerIcons(s: Pick<OverlaySettings, 'clickPingId' | 'clickEmoteId' | 'customEmotes'>): { ping: string; emote: string } {
-  return { ping: pingIcon(s.clickPingId), emote: emoteItem(s.clickEmoteId, s.customEmotes).icon };
+export function centerIcons(
+  s: Pick<OverlaySettings, 'clickPingId' | 'clickEmoteId' | 'customEmotes' | 'colourblindPings'>,
+): { ping: string; emote: string } {
+  return { ping: pingIcon(s.clickPingId, s.colourblindPings), emote: emoteItem(s.clickEmoteId, s.customEmotes).icon };
 }

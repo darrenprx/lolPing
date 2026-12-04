@@ -2,15 +2,17 @@ import { BrowserWindow, ipcMain, screen, type Display, type Rectangle, type WebC
 import { EventEmitter } from 'node:events';
 import { isEmoteRefShape, type EmoteArt, type EmoteRef } from '../shared/emotes';
 import {
-  OVERLAY_ASSETS, OVERLAY_EMOTED, OVERLAY_IDLE, OVERLAY_PINGED, type OverlayChannel, type OverlayEvents, type PingTag,
+  OVERLAY_ASSETS, OVERLAY_EMOTED, OVERLAY_IDLE, OVERLAY_PINGED, OVERLAY_POINTER, type OverlayChannel, type OverlayEvents,
+  type PingTag,
 } from '../shared/ipc';
 import { WHEEL, pickSlice } from '../shared/geometry';
+import { leagueSoundKey } from '../shared/leagueSounds';
 import { isPingId, type PingId } from '../shared/pings';
 import type { HelperEvent, WheelKind } from '../shared/protocol';
 import type { OverlaySettings, RoomTextStyle } from '../shared/settings';
 import type { Rect } from '../shared/teammate/coords';
 import {
-  displayAtPhysical, physicalBoxToLocal, physicalToDip, physicalToLocal, type DisplayMap, type LocalPoint,
+  displayAtPhysical, localToPhysical, physicalBoxToLocal, physicalToDip, physicalToLocal, type DisplayMap, type LocalPoint,
 } from './coords';
 import { numberDisplays, type NumberedDisplay } from './displayNumbers';
 import { HIDDEN_TEST_RUN, IS_LINUX, IS_MAC, loadPage, preloadPath } from './paths';
@@ -87,6 +89,9 @@ const RAISING_CHANNELS: ReadonlySet<OverlayChannel> = new Set<OverlayChannel>([
   'wheel:open', 'ping:spawn', 'emote:spawn', 'toast:show', 'marker:blocked', 'text:spawn', 'mate:glow',
 ]);
 
+/** Linux evdev: the longest the overlays take mouse events for one gesture, so a lost helper message can never leave them blocking clicks. */
+export const POINTER_MODE_MAX_MS = 10_000;
+
 /** The owner of the teammate's pings and emotes on every overlay. */
 const MATE = 'mate';
 /** Spec §10: the fields of one fill light up in order, this far apart. */
@@ -96,7 +101,8 @@ const GLOW_STEP_MS = 120;
  * One transparent, click-through, always-on-top window per display.
  * Emits 'shared' (SharedPing) for every wheel or trigger+click ping and 'sharedEmote' (SharedEmote) for every wheel or
  * trigger+click emote, never for settings previews. Ask-wheel gestures are never shared: a release on an enabled slice
- * emits 'askRelease' (AskRelease) and an ask click 'askClick' (AskClick).
+ * emits 'askRelease' (AskRelease) and an ask click 'askClick' (AskClick). While pointer mode is on (Linux evdev only), the
+ * pointer's position under the overlays is emitted as 'pointer' ({x, y} in physical px).
  */
 export class OverlayManager extends EventEmitter {
   readonly missingAssets = new Set<string>();
@@ -109,6 +115,8 @@ export class OverlayManager extends EventEmitter {
   private wheelAt: { local: LocalPoint; phys: { x: number; y: number } } | null = null;
   private mateTicket: string | null = null;
   private captureExcluded = false;
+  private pointerMode = false;
+  private pointerTimer: NodeJS.Timeout | null = null;
   /** Overlays whose page last said it has nothing on it, parked off their displays (Windows only). */
   private readonly idleWindows = new WeakSet<BrowserWindow>();
   private admitMarker: (p: LocalPoint) => { allowed: boolean; silent?: boolean; batch?: string } = () => ({ allowed: true });
@@ -160,6 +168,13 @@ export class OverlayManager extends EventEmitter {
       this.place(win, d);
       if (!idle) win.setAlwaysOnTop(true, 'screen-saver');
     });
+    ipcMain.on(OVERLAY_POINTER, (event, raw: unknown) => {
+      const p = raw as { x?: unknown; y?: unknown } | null;
+      if (!this.pointerMode || !p || !isNum(p.x) || !isNum(p.y)) return;
+      const displayId = this.displayOf(event.sender);
+      const at = displayId === undefined ? null : localToPhysical(p.x, p.y, this.maps, displayId);
+      if (at) this.emit('pointer', at);
+    });
     this.rebuild();
     screen.on('display-added', () => this.rebuild());
     screen.on('display-removed', () => this.rebuild());
@@ -181,7 +196,20 @@ export class OverlayManager extends EventEmitter {
     for (const w of this.windows.values()) if (!w.isDestroyed()) w.setContentProtection(on);
   }
 
+  /**
+   * Linux evdev: while on, the overlays take mouse events, so they can say where the pointer is (Wayland has no
+   * global cursor query). Capped, and off on every wheel end. Never on elsewhere.
+   */
+  setPointerMode(on: boolean): void {
+    if (!IS_LINUX || on === this.pointerMode) return;
+    this.pointerMode = on;
+    if (this.pointerTimer) clearTimeout(this.pointerTimer);
+    this.pointerTimer = on ? setTimeout(() => this.setPointerMode(false), POINTER_MODE_MAX_MS) : null;
+    for (const w of this.windows.values()) if (!w.isDestroyed()) w.setIgnoreMouseEvents(!on);
+  }
+
   handle(ev: HelperEvent): void {
+    if (ev.type === 'cancel' || ev.type === 'wheelRelease' || ev.type === 'click') this.setPointerMode(false);
     // A wheel or a click is placed from screen coordinates, so stale display info would clip or misplace it.
     if (ev.type === 'wheelOpen' || ev.type === 'click' || ev.type === 'askWords') this.refreshDisplays();
     switch (ev.type) {
@@ -352,11 +380,12 @@ export class OverlayManager extends EventEmitter {
   }
 
   /** A room member's emote, already mapped onto one of our displays. It replaces their earlier one, whichever display that was on. */
-  spawnRemoteEmote(p: { displayId: number; x: number; y: number; ref: EmoteRef; fx?: number; peer: string; tag: PingTag; silent?: boolean }): void {
+  spawnRemoteEmote(p: { displayId: number; x: number; y: number; ref: EmoteRef; fx?: number; snd?: string; peer: string; tag: PingTag; silent?: boolean }): void {
     const art = this.resolveArt(p.ref, true);
     // The effect is the sender's choice, so the one on their message wins — over a cached still's plain pop, and over
-    // the effect we picked if we happen to have the same image imported.
-    const withFx = art.kind === 'custom' ? { ...art, fx: p.fx ?? 0 } : art;
+    // the effect we picked if we happen to have the same image imported. So is the sound: a name we don't ship plays none.
+    const soundKey = p.snd === undefined ? null : leagueSoundKey(p.snd);
+    const withFx = art.kind === 'custom' ? { ...art, fx: p.fx ?? 0, ...(soundKey ? { soundKey } : {}) } : art;
     this.send(p.displayId, 'emote:spawn', { owner: p.peer, art: withFx, x: p.x, y: p.y, tag: p.tag, ...(p.silent ? { silent: true } : {}) });
     this.clearElsewhere(p.displayId, p.peer);
   }
@@ -379,6 +408,7 @@ export class OverlayManager extends EventEmitter {
   markerBlocked(text: string, displayId: number): void { this.send(displayId, 'marker:blocked', { text }); }
 
   destroy(): void {
+    this.setPointerMode(false);
     for (const w of this.windows.values()) if (!w.isDestroyed()) w.destroy();
     this.windows.clear();
   }
@@ -391,6 +421,7 @@ export class OverlayManager extends EventEmitter {
 
   /** Dismisses a wheel that is on screen, if any. Also used when the helper stops: its cancel would never arrive. */
   cancelWheel(): void {
+    this.setPointerMode(false);
     if (this.wheelDisplay === null) return;
     this.send(this.wheelDisplay, 'wheel:cancel', null);
     this.wheelDisplay = null;
@@ -446,7 +477,9 @@ export class OverlayManager extends EventEmitter {
   private refreshDisplays(): void {
     if (this.maps.length === 0) return;
     const displays = screen.getAllDisplays();
-    const moved = displays.length !== this.maps.length
+    // A page that died (a GPU reset on wake can take it down) leaves a window that draws nothing until it is replaced.
+    const crashed = [...this.windows.values()].some((w) => !w.isDestroyed() && w.webContents.isCrashed());
+    const moved = crashed || displays.length !== this.maps.length
       || displays.some((d) => {
         const m = this.maps.find((map) => map.id === d.id);
         // Without the scale, 4K at 200% and 1080p at 100% look the same: both are 1920x1080 DIPs.
@@ -477,8 +510,8 @@ export class OverlayManager extends EventEmitter {
     this.numberedList = numberDisplays(displays, screen.getPrimaryDisplay().id);
     this.emit('displays', this.numberedList);
     for (const [id, win] of this.windows) {
-      if (!displays.some((d) => d.id === id)) {
-        win.destroy();
+      if (!displays.some((d) => d.id === id) || win.isDestroyed() || win.webContents.isCrashed()) {
+        if (!win.isDestroyed()) win.destroy();
         this.windows.delete(id);
       }
     }
@@ -514,7 +547,7 @@ export class OverlayManager extends EventEmitter {
         spellcheck: false,
       },
     });
-    win.setIgnoreMouseEvents(true);
+    win.setIgnoreMouseEvents(!this.pointerMode);
     win.setAlwaysOnTop(true, 'screen-saver');
     if (this.captureExcluded) win.setContentProtection(true);
     if (IS_LINUX) win.setVisibleOnAllWorkspaces(true);
@@ -522,7 +555,12 @@ export class OverlayManager extends EventEmitter {
       win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
       win.setHiddenInMissionControl(true); // the overlay isn't a window to the user: keep it out of Mission Control
     }
-    win.webContents.on('did-finish-load', () => win.webContents.send('overlay:settings', this.settings));
+    // A display can go away while its overlay is loading (screens waking up, #142): the destroyed window then throws
+    // on every read, but its page may still report the load.
+    const wc = win.webContents;
+    wc.on('did-finish-load', () => {
+      if (!wc.isDestroyed()) wc.send('overlay:settings', this.settings);
+    });
     win.once('ready-to-show', () => {
       if (!HIDDEN_TEST_RUN) win.showInactive();
       this.place(win, d); // re-apply: mixed-DPI setups can size the first frame wrong
