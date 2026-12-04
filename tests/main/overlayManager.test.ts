@@ -119,6 +119,7 @@ vi.mock('electron', async () => {
 });
 
 vi.mock('../../src/main/paths', () => ({
+  HIDDEN_TEST_RUN: false,
   get IS_MAC() {
     return h.isMac;
   },
@@ -159,7 +160,7 @@ describe('OverlayManager wheels', () => {
     expect(sent(0)).toEqual([
       ['wheel:open', { x: 100, y: 200, wheel: 'emote' }],
       ['wheel:move', { x: 110, y: 210, wheel: 'emote' }],
-      ['wheel:release', { x: 120, y: 220, wheel: 'emote' }],
+      ['wheel:release', { x: 120, y: 220, wheel: 'emote', managed: true }],
     ]);
   });
 
@@ -511,6 +512,16 @@ describe('OverlayManager remote and preview emotes', () => {
     expect(sent(0)).toEqual([['emote:spawn', { owner: 'preview', art: art('nice', false), x: 960, y: 540 }]]);
     expect(sent(1)).toEqual([]);
     expect(shared).not.toHaveBeenCalled();
+  });
+
+  it('keeps the sender effect and sound when a screenshot group silences a repeated emote', () => {
+    const url = `lolping://emotes/${'a'.repeat(32)}.webp`;
+    resolveArt.mockReturnValue({ kind: 'custom', url, animated: false, fx: 0 });
+    mgr.spawnRemoteEmote({ displayId: 1, x: 5, y: 6, ref: `c:${'a'.repeat(32)}`, fx: 5,
+      snd: 'emote:facepalm', peer: 'peer-1', tag: { name: 'Bob', color: 2 }, silent: true });
+    expect(sent(0)).toEqual([['emote:spawn', { owner: 'peer-1', x: 5, y: 6, tag: { name: 'Bob', color: 2 },
+      art: { kind: 'custom', url, animated: false, fx: 5, soundKey: 'emote:facepalm' }, silent: true }]]);
+    expect(sent(1)).toEqual([['emote:clear', { owner: 'peer-1' }]]);
   });
 });
 

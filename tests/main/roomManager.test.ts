@@ -411,6 +411,13 @@ describe('incoming emotes', () => {
     expect(emotes[1]).not.toHaveProperty('snd');
   });
 
+  it('receives a screenshot batch together with the custom emote effect and sound', () => {
+    const batch = 'ab'.repeat(8);
+    alex.emote({ e: `c:${'ab'.repeat(16)}`, batch, fx: 5, snd: 'emote:facepalm' });
+    expect(emotes).toHaveLength(1);
+    expect(emotes[0]).toMatchObject({ peer: alex.peer, batch, fx: 5, snd: 'emote:facepalm' });
+  });
+
   it('keeps an emote at the very edge of the display inside it', () => {
     alex.emote({ x: 0, y: 1 });
     expect(emotes[0]).toMatchObject({ x: 0, y: 1080 });
@@ -459,6 +466,16 @@ describe('incoming emotes', () => {
 });
 
 describe('outgoing', () => {
+  it('sends a screenshot batch together with the custom emote effect and sound', async () => {
+    await joinActive();
+    new Remote('1111111111111111', 'lan:a', lan).presence();
+    lan.sent = [];
+    const batch = 'ab'.repeat(8);
+    room.sendEmote(`c:${'ab'.repeat(16)}`, { d: 1, x: 0.1, y: 0.2, batch }, 5, 'emote:facepalm');
+    expect(sentMessages('lan:a')).toHaveLength(1);
+    expect(sentMessages('lan:a')[0]).toMatchObject({ t: 'emote', batch, fx: 5, snd: 'emote:facepalm' });
+  });
+
   it('sends an emote to each member over its path, and nothing when idle or paused', async () => {
     room.sendEmote('gg', { d: 1, x: 0.1, y: 0.2 });
     expect(lan.sent).toHaveLength(0);

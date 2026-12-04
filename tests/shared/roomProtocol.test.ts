@@ -232,6 +232,11 @@ describe('emote messages', () => {
     expect(validateMessage({ ...emote, snd: 'ping:danger' })).toEqual(emote);
   });
 
+  it('round-trips a screenshot batch with the custom emote effect and sound', () => {
+    const message: EmoteMsg = { ...emote, e: CUSTOM_REF, batch: 'ab'.repeat(8), fx: 5, snd: 'emote:facepalm' };
+    expect(decodeMessage(encodeMessage(message))).toEqual(message);
+  });
+
   it('drops a malformed effect rather than the emote, which then plays the plain pop', () => {
     for (const fx of [6, -1, 1.5, '5', null]) {
       expect(validateMessage({ ...emote, fx })).toEqual(emote);
