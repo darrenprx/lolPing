@@ -131,9 +131,9 @@ vi.mock('../../src/main/paths', () => ({
 
 type Manager = InstanceType<typeof import('../../src/main/overlayManager').OverlayManager>;
 let mgr: Manager;
-let resolveArt: ReturnType<typeof vi.fn<(ref: string, remote: boolean) => EmoteArt>>;
+let resolveArt: ReturnType<typeof vi.fn<(ref: string, from: string | null) => EmoteArt>>;
 
-const art = (ref: string, remote: boolean): EmoteArt => ({ kind: 'bundled', slug: `${ref}${remote ? '-remote' : ''}` });
+const art = (ref: string, from: string | null): EmoteArt => ({ kind: 'bundled', slug: `${ref}${from === null ? '' : '-remote'}` });
 /** What display 1 (index 0) or display 2 (index 1) was told, minus the settings it gets on load. */
 const sent = (i: number): Array<[string, unknown]> =>
   h.windows[i].webContents.send.mock.calls.filter((c) => c[0] !== 'overlay:settings') as Array<[string, unknown]>;
@@ -181,9 +181,9 @@ describe('OverlayManager emote clicks', () => {
     mgr.on('sharedEmote', shared);
     mgr.on('shared', shared);
     mgr.handle({ type: 'click', x: 1920 + 300, y: 400, wheel: 'emote' });
-    expect(sent(1)).toEqual([['emote:spawn', { owner: 'self', art: art('okay', false), x: 300, y: 400 }]]);
+    expect(sent(1)).toEqual([['emote:spawn', { owner: 'self', art: art('okay', null), x: 300, y: 400 }]]);
     expect(sent(0)).toEqual([['emote:clear', { owner: 'self' }]]);
-    expect(resolveArt).toHaveBeenCalledWith('okay', false);
+    expect(resolveArt).toHaveBeenCalledWith('okay', null);
     expect(shared).toHaveBeenCalledOnce();
     expect(shared).toHaveBeenCalledWith({ ref: 'okay', displayId: 2, x: 300, y: 400 });
   });
@@ -473,8 +473,8 @@ describe('OverlayManager kept ping', () => {
 describe('OverlayManager remote and preview emotes', () => {
   it('shows a room member\'s emote on the target display with their tag, and clears theirs on the others', () => {
     mgr.spawnRemoteEmote({ displayId: 2, x: 5, y: 6, ref: 'gg_heart', peer: 'peer-1', tag: { name: 'Bob', color: 2 } });
-    expect(resolveArt).toHaveBeenCalledWith('gg_heart', true);
-    expect(sent(1)).toEqual([['emote:spawn', { owner: 'peer-1', art: art('gg_heart', true), x: 5, y: 6, tag: { name: 'Bob', color: 2 } }]]);
+    expect(resolveArt).toHaveBeenCalledWith('gg_heart', 'peer-1');
+    expect(sent(1)).toEqual([['emote:spawn', { owner: 'peer-1', art: art('gg_heart', 'peer-1'), x: 5, y: 6, tag: { name: 'Bob', color: 2 } }]]);
     expect(sent(0)).toEqual([['emote:clear', { owner: 'peer-1' }]]);
   });
 
@@ -503,12 +503,26 @@ describe('OverlayManager remote and preview emotes', () => {
     expect((sent(0)[2][1] as { art: EmoteArt }).art).not.toHaveProperty('soundKey');
   });
 
+  it('passes the sender to the resolver for remote emotes and null for our own', () => {
+    mgr.spawnRemoteEmote({ displayId: 1, x: 1, y: 1, ref: 'okay', peer: 'peer-9', tag: { name: 'Bob', color: 2 } });
+    mgr.previewEmote('okay');
+    mgr.handle({ type: 'click', x: 300, y: 400, wheel: 'emote' });
+    expect(resolveArt.mock.calls).toEqual([['okay', 'peer-9'], ['okay', null], ['okay', null]]);
+  });
+
+  it('sends emote:swap to every display', () => {
+    mgr.swapRemoteEmote('peer-1', 'lolping://emotes/a.webp', 'lolping://emotes/b.anim');
+    const msg = ['emote:swap', { owner: 'peer-1', from: 'lolping://emotes/a.webp', to: 'lolping://emotes/b.anim' }];
+    expect(sent(0)).toEqual([msg]);
+    expect(sent(1)).toEqual([msg]);
+  });
+
   it('previews in the middle of the main display without sharing', () => {
     const shared = vi.fn();
     mgr.on('sharedEmote', shared);
     mgr.previewEmote('nice');
-    expect(resolveArt).toHaveBeenCalledWith('nice', false);
-    expect(sent(0)).toEqual([['emote:spawn', { owner: 'preview', art: art('nice', false), x: 960, y: 540 }]]);
+    expect(resolveArt).toHaveBeenCalledWith('nice', null);
+    expect(sent(0)).toEqual([['emote:spawn', { owner: 'preview', art: art('nice', null), x: 960, y: 540 }]]);
     expect(sent(1)).toEqual([]);
     expect(shared).not.toHaveBeenCalled();
   });

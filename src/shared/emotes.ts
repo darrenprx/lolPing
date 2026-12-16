@@ -33,6 +33,8 @@ export type EmoteArt =
     soundKey?: string;
     /** The signature effect it plays; 0 is the plain pop. */
     fx: number;
+    /** The still to show if `url` is a friend's original that fails to load. */
+    still?: string;
   }
   | { kind: 'placeholder' };
 
@@ -93,6 +95,8 @@ export const emoteSoundUrl = (slug: string): string => `../emotes/${slug}.ogg`;
 export const CUSTOM_EMOTE_URL = 'lolping://emotes/';
 export const customStillUrl = (hash: string): string => `${CUSTOM_EMOTE_URL}${hash}.webp`;
 export const customAnimUrl = (hash: string): string => `${CUSTOM_EMOTE_URL}${hash}.anim`;
+/** A friend's original from the anim cache, named by its full SHA-256 `a`. */
+export const originalAnimUrl = (a: string): string => `${CUSTOM_EMOTE_URL}${a}.anim`;
 export const customSoundUrl = (hash: string): string => `${CUSTOM_EMOTE_URL}${hash}.sound`;
 
 /** Every bundled file that has to ship, relative to assets/. */

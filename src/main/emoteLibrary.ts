@@ -1,16 +1,17 @@
 import { createHash } from 'node:crypto';
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, open, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { AUDIO_TYPES, sniffAudio } from '../shared/audioSniff';
 import {
   ANIM_MAX_BYTES, ANIM_MAX_SIDE, CUSTOM_NAME_MAX, MAX_CUSTOM_EMOTES, SOUND_MAX_BYTES, STILL_MAX_BYTES, STILL_SIDE, customAnimUrl,
-  customHash, customSoundUrl, customStillUrl, isBundledEmote, isCustomRef, type CustomEmote, type EmoteArt, type EmoteFile,
-  type EmoteRef, type ImportError, type SoundError,
+  customHash, customSoundUrl, customStillUrl, HASH_RE, isBundledEmote, isCustomRef, type CustomEmote, type EmoteArt,
+  type EmoteFile, type EmoteRef, type ImportError, type SoundError,
 } from '../shared/emotes';
 import { gifExtent, isAnimatedWebp, sniffImage, webpSize } from '../shared/imageSniff';
 import { leagueSoundKey } from '../shared/leagueSounds';
 import { sanitizeName } from '../shared/roomProtocol';
 import { isFile } from './fileState';
+import type { AnimFmt } from './animWire';
 import { renameWithRetry } from './settingsStore';
 
 const soundNames = (hash: string): string[] => AUDIO_TYPES.map((t) => `${hash}.sound.${t}`);
@@ -38,7 +39,7 @@ export function checkStill(b: Uint8Array): ImportError | null {
 }
 
 /** The original animation: a GIF or WebP, small enough to decode on every emote. */
-function checkAnim(b: Uint8Array): ImportError | null {
+export function checkAnim(b: Uint8Array): ImportError | null {
   const type = sniffImage(b);
   if (type !== 'gif' && type !== 'webp') return 'type';
   if (b.length > ANIM_MAX_BYTES) return 'animSize';
@@ -53,16 +54,53 @@ export function checkSound(b: Uint8Array): SoundError | null {
   return b.length > SOUND_MAX_BYTES ? 'size' : null;
 }
 
+/** A file's bytes, or null when it isn't a regular file or is over `max` bytes, so nothing larger is ever read. */
+async function readUpTo(path: string, max: number): Promise<Buffer | null> {
+  const file = await open(path, 'r');
+  try {
+    const st = await file.stat();
+    return st.isFile() && st.size <= max ? await file.readFile() : null;
+  } finally {
+    await file.close();
+  }
+}
+
+/**
+ * The original animation of library emote `hash`, for serving to room members: only `<dir>/<hash>.anim.gif|webp`, never
+ * the still or the cache. Null when there is none, when it fails the import checks, or when its bytes aren't the format its
+ * name says.
+ */
+export async function readOriginal(dir: string, hash: string): Promise<{ bytes: Uint8Array; fmt: AnimFmt } | null> {
+  if (!HASH_RE.test(hash)) return null;
+  for (const fmt of ['gif', 'webp'] as const) {
+    let bytes: Buffer | null;
+    try {
+      bytes = await readUpTo(join(dir, `${hash}.anim.${fmt}`), ANIM_MAX_BYTES);
+    } catch {
+      continue; // most often there is none in this format
+    }
+    if (bytes && sniffImage(bytes) === fmt && checkAnim(bytes) === null) return { bytes, fmt };
+  }
+  return null;
+}
+
 /**
  * What an emote looks like on screen. A room member's imported emote shows as its still when it is one of ours too, or,
- * through `cacheHas`, when its still arrived over the room. Anything else is the placeholder.
+ * through `cacheHas`, when its still arrived over the room. `original` gives the URL of the sender's animation when it
+ * has arrived too, and that plays instead. Anything else is the placeholder.
  */
-export function resolveEmoteArt(ref: EmoteRef, custom: readonly CustomEmote[], remote: boolean, cacheHas: (hash: string) => boolean = () => false): EmoteArt {
+export function resolveEmoteArt(
+  ref: EmoteRef, custom: readonly CustomEmote[], remote: boolean, cacheHas: (hash: string) => boolean = () => false,
+  original: (hash: string) => string | null = () => null,
+): EmoteArt {
   if (isBundledEmote(ref)) return { kind: 'bundled', slug: ref };
   if (!isCustomRef(ref)) return { kind: 'placeholder' };
   const hash = customHash(ref);
   const emote = custom.find((c) => c.id === ref);
+  // The sender's own animation, once it has arrived over the room: it replaces the still in both branches below.
+  const sent = remote ? original(hash) : null;
   if (emote) {
+    if (sent) return { kind: 'custom', url: sent, animated: true, fx: emote.fx ?? 0, still: customStillUrl(hash) };
     const animated = emote.animated && !remote;
     const key = emote.leagueSound === undefined ? null : leagueSoundKey(emote.leagueSound);
     // A room member's sound comes from their message, never from what we stored for the same image.
@@ -70,6 +108,7 @@ export function resolveEmoteArt(ref: EmoteRef, custom: readonly CustomEmote[], r
     return { kind: 'custom', url: animated ? customAnimUrl(hash) : customStillUrl(hash), animated, ...sound, fx: emote.fx ?? 0 };
   }
   // A friend's cached still has no entry here, so the plain pop is its default; the sender's message can still carry their fx.
+  if (remote && sent && cacheHas(hash)) return { kind: 'custom', url: sent, animated: true, fx: 0, still: customStillUrl(hash) };
   return remote && cacheHas(hash) ? { kind: 'custom', url: customStillUrl(hash), animated: false, fx: 0 } : { kind: 'placeholder' };
 }
 

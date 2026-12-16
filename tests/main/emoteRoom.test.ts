@@ -56,7 +56,7 @@ function side(port: number, other: number, name: string, announced: () => string
     appVersion: '0.5.2',
     profile: () => ({ name, color: 1, rgb: null, limit: 0, nf: [] }),
     resolveTarget: () => ({ displayId: 1, width: 1000, height: 500 }),
-    announceEmotes: announced,
+    announceEmotes: announced, serveAnim: () => false,
   });
   const transfer = new EmoteTransfer({
     now: Date.now,

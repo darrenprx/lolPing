@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { resolveEmoteFile } from '../../src/main/appProtocol';
-import { EmoteLibrary, emoteFileFrom, resolveEmoteArt } from '../../src/main/emoteLibrary';
-import { customAnimUrl, customStillUrl, type CustomEmote, type EmoteFile } from '../../src/shared/emotes';
+import { EmoteLibrary, emoteFileFrom, readOriginal, resolveEmoteArt } from '../../src/main/emoteLibrary';
+import { ANIM_MAX_BYTES, customAnimUrl, customStillUrl, originalAnimUrl, type CustomEmote, type EmoteFile } from '../../src/shared/emotes';
 
 vi.mock('electron', () => ({ net: {}, protocol: {} }));
 
@@ -391,5 +391,76 @@ describe('resolveEmoteArt with the cache', () => {
 
   it('keeps the placeholder for a malformed ref', () => {
     expect(resolveEmoteArt('nope', [], true, () => true)).toEqual({ kind: 'placeholder' });
+  });
+});
+
+describe('readOriginal', () => {
+  const H = 'ab'.repeat(16);
+  const folder = (): string => {
+    const dir = join(tempDir(), 'emotes');
+    mkdirSync(dir);
+    return dir;
+  };
+
+  it('reads a library original with the format its name and bytes agree on', async () => {
+    const dir = folder();
+    const g = gif();
+    writeFileSync(join(dir, `${H}.anim.gif`), g);
+    expect(await readOriginal(dir, H)).toEqual({ bytes: Buffer.from(g), fmt: 'gif' });
+    const w = webpAnim();
+    const H2 = 'cd'.repeat(16);
+    writeFileSync(join(dir, `${H2}.anim.webp`), w);
+    expect(await readOriginal(dir, H2)).toEqual({ bytes: Buffer.from(w), fmt: 'webp' });
+  });
+
+  it('answers null for a hash that is no hash, without reading outside the folder', async () => {
+    const dir = folder();
+    writeFileSync(join(dir, '..', 'evil.anim.gif'), gif());
+    writeFileSync(join(dir, `${H.toUpperCase()}.anim.gif`), gif());
+    for (const bad of ['../evil', H.toUpperCase(), `${H}0`, '', `${H.slice(0, 31)}/`]) {
+      expect(await readOriginal(dir, bad), bad).toBeNull();
+    }
+  });
+
+  it('answers null when there is no original, only a still, or bytes that do not match the name', async () => {
+    const dir = folder();
+    expect(await readOriginal(dir, H)).toBeNull();
+    writeFileSync(join(dir, `${H}.webp`), still());
+    expect(await readOriginal(dir, H)).toBeNull();
+    writeFileSync(join(dir, `${H}.anim.webp`), gif());
+    expect(await readOriginal(dir, H)).toBeNull();
+    expect(await readOriginal(join(dir, 'missing'), H)).toBeNull();
+  });
+
+  it('answers null for an original that fails the import checks', async () => {
+    const dir = folder();
+    writeFileSync(join(dir, `${H}.anim.gif`), gif(200, 200, ANIM_MAX_BYTES + 1));
+    expect(await readOriginal(dir, H)).toBeNull();
+    writeFileSync(join(dir, `${H}.anim.gif`), gif(2000, 200));
+    expect(await readOriginal(dir, H)).toBeNull();
+  });
+});
+
+describe('resolveEmoteArt with a friend\'s original', () => {
+  const HASH = 'a'.repeat(32);
+  const orig = (h: string): string | null => (h === HASH ? originalAnimUrl('f'.repeat(64)) : null);
+
+  it('plays the sender original for a remote placement when one is bound', () => {
+    const mine = [{ id: `c:${HASH}`, name: 'x', animated: false, fx: 5 }];
+    const playing = { kind: 'custom', url: originalAnimUrl('f'.repeat(64)), animated: true, still: customStillUrl(HASH) };
+    expect(resolveEmoteArt(`c:${HASH}`, mine, true, () => false, orig)).toEqual({ ...playing, fx: 5 }); // own entry
+    expect(resolveEmoteArt(`c:${HASH}`, [], true, () => true, orig)).toEqual({ ...playing, fx: 0 }); // cached still
+  });
+
+  it('keeps the still for a remote placement with no original', () => {
+    const none = (): string | null => null;
+    expect(resolveEmoteArt(`c:${HASH}`, [], true, () => true, none)).toEqual({ kind: 'custom', url: customStillUrl(HASH), animated: false, fx: 0 });
+    expect(resolveEmoteArt(`c:${HASH}`, [], true, () => true)).toEqual({ kind: 'custom', url: customStillUrl(HASH), animated: false, fx: 0 });
+  });
+
+  it('ignores the original for our own placements and for emotes we cannot show', () => {
+    const mine = [{ id: `c:${HASH}`, name: 'x', animated: false }];
+    expect(resolveEmoteArt(`c:${HASH}`, mine, false, () => true, orig)).toMatchObject({ url: customStillUrl(HASH), animated: false });
+    expect(resolveEmoteArt(`c:${HASH}`, [], true, () => false, orig)).toEqual({ kind: 'placeholder' });
   });
 });

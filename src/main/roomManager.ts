@@ -108,6 +108,17 @@ export interface RoomDeps {
   resolveTarget(d: number): { displayId: number; width: number; height: number } | null;
   /** The 32-hex hashes our presence announces: the custom emotes on our wheel and centre. Read on every presence. */
   announceEmotes(): readonly string[];
+  /** Whether we serve the originals of our animated emotes right now; true puts `an: 1` in our presence. Read on every presence. */
+  serveAnim(): boolean;
+}
+
+/** A member we may fetch animated originals from: they serve them, we reach them over the LAN, and their key is proved. */
+export interface AnimPeer {
+  peer: string;
+  em: readonly string[];
+  /** The host part of their LAN address. */
+  ip: string;
+  pk: KeyObject;
 }
 
 interface Member {
@@ -124,6 +135,8 @@ interface Member {
   muted: boolean;
   /** The custom emote hashes their last presence announced. */
   em: string[];
+  /** Their last presence carried `an`: they serve animated originals. */
+  an: boolean;
   firstSeen: number;
   /** Ever heard over the internet: dropped after the longer silence. */
   viaInternet: boolean;
@@ -288,6 +301,48 @@ export class RoomManager extends EventEmitter {
     const route = m && this.route(m);
     if (!route) return null;
     return route.transport.shared ? 'shared' : 'lan';
+  }
+
+  /** Signs `bytes` with this session's identity: the key our presence announces verifies it. */
+  signDetached(bytes: Uint8Array): string {
+    return signBody(this.identity, bytes);
+  }
+
+  /**
+   * Members that serve animated originals, are reached over the LAN right now, and have proved a key. Empty outside a room.
+   * Muted and outdated members are left out, as they are for stills.
+   */
+  animPeers(): AnimPeer[] {
+    if (this.phase === 'idle') return [];
+    const out: AnimPeer[] = [];
+    for (const m of this.members.values()) {
+      const ip = this.animIp(m);
+      if (m.an && m.pk && ip) out.push({ peer: m.peer, em: m.em, ip, pk: m.pk });
+    }
+    return out;
+  }
+
+  /** Peer ids of the members whose current route is the LAN address `ip`, leaving out muted and outdated ones. */
+  membersAt(ip: string): string[] {
+    if (this.phase === 'idle') return [];
+    return [...this.members.values()].filter((m) => this.animIp(m) === ip).map((m) => m.peer);
+  }
+
+  /** The key that seals animated-original frames while we are in a room, else null. */
+  animKey(): Buffer | null {
+    return this.keys?.animKey ?? null;
+  }
+
+  /** The member's LAN IP when originals may move between us: stills refuse wants from muted and outdated members too. */
+  private animIp(m: Member): string | null {
+    return m.muted || m.needsUpdate ? null : this.lanIp(m);
+  }
+
+  /** The IP a member is reached at over the LAN right now, or null when relays, a stale path or nothing reaches them. */
+  private lanIp(m: Member): string | null {
+    const route = this.route(m);
+    if (!route || route.transport.shared || route.transport.kind !== 'lan') return null;
+    return /^lan:(.+):\d+$/.exec(route.key)?.[1] ?? null;
   }
 
   /** Seals and sends `body` straight to one member over its LAN path. Nothing goes when LAN isn't what reaches them. */
@@ -596,10 +651,10 @@ export class RoomManager extends EventEmitter {
       if (this.phase === 'active' && this.members.size + 1 >= MAX_MEMBERS) return;
       // One LAN address is one lolPing: two members behind it is a rebound, a third is forgery. Shared transports
       // can't be judged this way (every relay member arrives from the same key).
-      if (!t.shared && this.membersAt(t.kind, key) >= 2) return;
+      if (!t.shared && this.countAt(t.kind, key) >= 2) return;
       m = {
         peer: msg.peer, name: msg.name, color: msg.color, rgb: msg.rgb ?? null, status: msg.status,
-        needsUpdate: false, noEmotes: false, noChat: false, textOff: false, votesOff: false, muted: false, em: [],
+        needsUpdate: false, noEmotes: false, noChat: false, textOff: false, votesOff: false, muted: false, em: [], an: false,
         firstSeen: this.deps.now(), viaInternet: false, paths: {}, pk: null,
       };
       this.members.set(m.peer, m);
@@ -619,6 +674,7 @@ export class RoomManager extends EventEmitter {
     m.textOff = msg.nf.includes('text');
     m.votesOff = msg.nf.includes('votes');
     m.em = msg.em;
+    m.an = msg.an === 1;
     // Every presence, so a hash whose assembly gave up is asked for again: EmoteTransfer skips what is already here.
     // A paused lolPing neither fetches nor serves stills; the next presence after unpausing starts prefetch again.
     if (!this.paused) this.emit('emotes', m.peer, [...m.em]);
@@ -672,7 +728,7 @@ export class RoomManager extends EventEmitter {
   }
 
   /** Members last heard from one transport-local address. */
-  private membersAt(kind: Transport['kind'], key: PeerKey): number {
+  private countAt(kind: Transport['kind'], key: PeerKey): number {
     return [...this.members.values()].filter((m) => m.paths[kind]?.key === key).length;
   }
 
@@ -702,6 +758,8 @@ export class RoomManager extends EventEmitter {
     return this.seal({
       t: 'presence', proto: PROTOCOL_VERSION, app: this.deps.appVersion, name: p.name, color: p.color, status: this.status(),
       em: [...this.deps.announceEmotes()], pk: this.identity.pk.toString('base64'),
+      // Left out when we serve nothing, so a presence to an older peer carries nothing new.
+      ...(this.deps.serveAnim() ? { an: 1 } : {}),
       // Left out when nothing is off, so a presence to an older peer carries nothing new.
       ...(p.nf.length ? { nf: [...p.nf] } : {}),
       // Left out rather than sent as null: a peer on an older build ignores it either way, and this keeps the packet small.

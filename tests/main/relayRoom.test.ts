@@ -28,7 +28,7 @@ function peer(name: string, transports: Transport[]) {
     appVersion: '0.4.0',
     profile: () => ({ name, color: 2, rgb: null, limit: 0, nf: [] }),
     resolveTarget: () => ({ displayId: 1, width: 1000, height: 500 }),
-    announceEmotes: () => [],
+    announceEmotes: () => [], serveAnim: () => false,
   });
   const pings: RemotePing[] = [];
   const toasts: RoomToast[] = [];

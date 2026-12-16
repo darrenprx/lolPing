@@ -178,6 +178,9 @@ window.overlay.on('emote:spawn', (p) => {
   emote(p.owner, p.art, p.x, p.y, p.tag, p.keep === true);
 });
 window.overlay.on('emote:clear', (p) => stage.clear(p.owner));
+window.overlay.on('emote:swap', (p) => {
+  if (typeof p.owner === 'string' && typeof p.from === 'string' && typeof p.to === 'string') stage.swap(p.owner, p.from, p.to);
+});
 window.overlay.on('toast:show', (t) => showToast(toastLayer, t.title, t.body));
 window.overlay.on('text:spawn', (t) => texts.spawn(t));
 window.overlay.on('mate:clear', clearMate);

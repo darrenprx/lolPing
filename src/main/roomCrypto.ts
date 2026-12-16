@@ -16,6 +16,8 @@ export interface RoomKeys {
   msgKey: Buffer;
   /** The relay topic: 64 hex characters that say nothing without the code. */
   relayTopic: string;
+  /** Seals the TCP frames that carry animated originals. A separate key from msgKey, so a frame is never a room packet. */
+  animKey: Buffer;
 }
 
 /** Room code → keys. scrypt makes guessing a code from a relay topic impractical; HKDF gives each key one job. */
@@ -25,7 +27,7 @@ export function deriveRoomKeys(canonical: string): Promise<RoomKeys> {
       if (err) return reject(err);
       const sub = (info: string): Buffer => Buffer.from(hkdfSync('sha256', master, Buffer.alloc(0), info, 32));
       // "sig-room" dates from a WebRTC design; kept so the keys, and the test vectors, stay the same.
-      resolve({ msgKey: sub('msg'), relayTopic: sub('sig-room').toString('hex') });
+      resolve({ msgKey: sub('msg'), relayTopic: sub('sig-room').toString('hex'), animKey: sub('anim') });
     });
   });
 }
@@ -46,6 +48,39 @@ export function open(key: Buffer, packet: Uint8Array): Buffer | null {
   try {
     const decipher = createDecipheriv('aes-256-gcm', key, buf.subarray(1, 1 + NONCE));
     decipher.setAAD(AAD);
+    decipher.setAuthTag(buf.subarray(buf.length - TAG));
+    return Buffer.concat([decipher.update(buf.subarray(1 + NONCE, buf.length - TAG)), decipher.final()]);
+  } catch {
+    return null;
+  }
+}
+
+/** The most plaintext one TCP frame carries. */
+export const FRAME_PLAIN_MAX = 64 * 1024;
+const FRAME_FORMAT = 0x02;
+const FRAME_AAD = Buffer.from([FRAME_FORMAT]);
+/** What sealing adds to a frame's plaintext: format byte, nonce and tag. */
+export const FRAME_OVERHEAD = 1 + NONCE + TAG;
+
+/** Seals one TCP frame. Its own format byte (also the AAD) keeps a frame and a room packet from opening as each other. */
+export function sealFrame(key: Buffer, plain: Uint8Array): Buffer {
+  if (plain.length > FRAME_PLAIN_MAX) throw new Error('frame too large');
+  const nonce = randomBytes(NONCE);
+  const cipher = createCipheriv('aes-256-gcm', key, nonce);
+  cipher.setAAD(FRAME_AAD);
+  const body = Buffer.concat([cipher.update(plain), cipher.final()]);
+  return Buffer.concat([FRAME_AAD, nonce, body, cipher.getAuthTag()]);
+}
+
+/** The plaintext, or null for anything that isn't a frame sealed with this key. */
+export function openFrame(key: Buffer, sealed: Uint8Array): Buffer | null {
+  if (sealed.length < FRAME_OVERHEAD || sealed.length > FRAME_PLAIN_MAX + FRAME_OVERHEAD || sealed[0] !== FRAME_FORMAT) {
+    return null;
+  }
+  const buf = Buffer.from(sealed.buffer, sealed.byteOffset, sealed.length);
+  try {
+    const decipher = createDecipheriv('aes-256-gcm', key, buf.subarray(1, 1 + NONCE));
+    decipher.setAAD(FRAME_AAD);
     decipher.setAuthTag(buf.subarray(buf.length - TAG));
     return Buffer.concat([decipher.update(buf.subarray(1 + NONCE, buf.length - TAG)), decipher.final()]);
   } catch {

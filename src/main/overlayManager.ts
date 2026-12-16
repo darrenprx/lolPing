@@ -118,8 +118,11 @@ export class OverlayManager extends EventEmitter {
   /** Overlays whose page last said it has nothing on it, parked off their displays (Windows only). */
   private readonly idleWindows = new WeakSet<BrowserWindow>();
 
-  /** `resolveArt` says what an emote looks like: `remote` is true for a room member's, whose files may be missing here. */
-  constructor(private settings: OverlaySettings, private readonly resolveArt: (ref: EmoteRef, remote: boolean) => EmoteArt) {
+  /**
+   * `resolveArt` says what an emote looks like: `from` is null for ours and previews, else the sending room member's id,
+   * whose files may be missing here.
+   */
+  constructor(private settings: OverlaySettings, private readonly resolveArt: (ref: EmoteRef, from: string | null) => EmoteArt) {
     super();
   }
 
@@ -236,7 +239,7 @@ export class OverlayManager extends EventEmitter {
         }
         if (ev.wheel === 'emote') {
           const ref = this.settings.clickEmoteId;
-          this.send(p.displayId, 'emote:spawn', { owner: 'self', art: this.resolveArt(ref, false), x: p.x, y: p.y });
+          this.send(p.displayId, 'emote:spawn', { owner: 'self', art: this.resolveArt(ref, null), x: p.x, y: p.y });
           this.clearElsewhere(p.displayId, 'self');
           this.emit('sharedEmote', { ref, displayId: p.displayId, x: p.x, y: p.y } satisfies SharedEmote);
           break;
@@ -353,18 +356,23 @@ export class OverlayManager extends EventEmitter {
   /** Shows an emote in the middle of the main display, without sharing it (the settings page's preview). */
   previewEmote(ref: EmoteRef): void {
     const d = screen.getPrimaryDisplay();
-    this.send(d.id, 'emote:spawn', { owner: 'preview', art: this.resolveArt(ref, false), x: d.bounds.width / 2, y: d.bounds.height / 2 });
+    this.send(d.id, 'emote:spawn', { owner: 'preview', art: this.resolveArt(ref, null), x: d.bounds.width / 2, y: d.bounds.height / 2 });
   }
 
   /** A room member's emote, already mapped onto one of our displays. It replaces their earlier one, whichever display that was on. */
   spawnRemoteEmote(p: { displayId: number; x: number; y: number; ref: EmoteRef; fx?: number; snd?: string; peer: string; tag: PingTag }): void {
-    const art = this.resolveArt(p.ref, true);
+    const art = this.resolveArt(p.ref, p.peer);
     // The effect is the sender's choice, so the one on their message wins — over a cached still's plain pop, and over
     // the effect we picked if we happen to have the same image imported. So is the sound: a name we don't ship plays none.
     const soundKey = p.snd === undefined ? null : leagueSoundKey(p.snd);
     const withFx = art.kind === 'custom' ? { ...art, fx: p.fx ?? 0, ...(soundKey ? { soundKey } : {}) } : art;
     this.send(p.displayId, 'emote:spawn', { owner: p.peer, art: withFx, x: p.x, y: p.y, tag: p.tag });
     this.clearElsewhere(p.displayId, p.peer);
+  }
+
+  /** A friend's animation has arrived: their emote on screen, if it still shows `from`, changes to `to` on every display. */
+  swapRemoteEmote(peer: string, from: string, to: string): void {
+    for (const id of this.windows.keys()) this.send(id, 'emote:swap', { owner: peer, from, to });
   }
 
   /** A line of room text (ours, with no tag, or a member's), already mapped onto one of our displays. */

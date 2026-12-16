@@ -42,6 +42,20 @@ export function resolveEmoteFile(dirs: readonly string[], urlPath: string): stri
   return null;
 }
 
+/** The only names lolping://emotes serves from the animation cache: a friend's original, named by its 64-hex hash. */
+export const ORIGINAL_URL_RE = /^\/([0-9a-f]{64})\.anim$/;
+
+/** The `<hash>.gif` or `<hash>.webp` in the animation cache behind a 64-hex `.anim` path, or null. */
+export function resolveOriginalFile(dir: string, urlPath: string): string | null {
+  const m = ORIGINAL_URL_RE.exec(urlPath);
+  if (!m) return null;
+  for (const ext of ['gif', 'webp']) {
+    const file = resolveInside(dir, `/${m[1]}.${ext}`);
+    if (file && isFile(file, false)) return file;
+  }
+  return null;
+}
+
 const notFound = (): Response => new Response('Not found', { status: 404 });
 
 /** Imported emotes can be removed and imported again under the same name, so nothing may cache them. */
@@ -52,11 +66,20 @@ async function fetchUncached(file: string): Promise<Response> {
   return new Response(res.body, { status: res.status, headers });
 }
 
-/** Host `emotes` from `emoteDirs()`; host `app` from `rendererRoot` when set (production); anything else is not found. */
-export function serveAppScheme(opts: { rendererRoot: string | null; emoteDirs: () => readonly string[] }): void {
+/**
+ * Host `emotes` from `emoteDirs()`, and a friend's original (64-hex `.anim`) from `animCacheDir`; host `app` from
+ * `rendererRoot` when set (production); anything else is not found.
+ */
+export function serveAppScheme(
+  opts: { rendererRoot: string | null; emoteDirs: () => readonly string[]; animCacheDir: string },
+): void {
   protocol.handle(APP_SCHEME, (request) => {
     const url = new URL(request.url);
     if (url.host === 'emotes') {
+      if (ORIGINAL_URL_RE.test(url.pathname)) {
+        const original = resolveOriginalFile(opts.animCacheDir, url.pathname);
+        return original ? fetchUncached(original) : notFound();
+      }
       const file = resolveEmoteFile(opts.emoteDirs(), url.pathname);
       return file ? fetchUncached(file) : notFound();
     }

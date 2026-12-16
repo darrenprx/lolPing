@@ -1,7 +1,7 @@
 import { EMOTE_DURATION_S, emoteAnimUrl, emoteIconUrl, type EmoteArt } from '../../shared/emotes';
 import type { PingTag } from '../../shared/ipc';
 import { tagColorCss } from '../../shared/roomColors';
-import { bubble, emoteFxContent, envelope } from '../shared/emoteFx';
+import { bubble, emoteFxImage, envelope } from '../shared/emoteFx';
 import { EmoteBlobCache } from './emoteBlobCache';
 
 export interface EmoteOptions {
@@ -22,6 +22,8 @@ interface Live {
   /** The object URL of a bundled emote's image, once its Blob has arrived. */
   url: string | null;
   gone: boolean;
+  /** A custom emote's image and the URL it shows now, for `swap`. */
+  custom?: { img: HTMLImageElement; src: string; fallBackTo: (url: string) => void };
   /** A kept bundled emote's change from its animation to its still, once the animation is over. */
   settle?: () => void;
 }
@@ -65,7 +67,11 @@ export class EmoteStage {
     this.live.set(owner, live);
 
     if (art.kind === 'bundled') this.showBundled(live, art.slug, opts.keep === true);
-    else if (art.kind === 'custom') root.append(emoteFxContent(art.fx, art.url));
+    else if (art.kind === 'custom') {
+      const { fx, img, fallBackTo } = emoteFxImage(art.fx, art.url, typeof art.still === 'string' ? art.still : undefined);
+      live.custom = { img, src: art.url, fallBackTo };
+      root.append(fx);
+    }
     else root.append(envelope(bubble(), 0));
 
     if (opts.tag) {
@@ -75,6 +81,18 @@ export class EmoteStage {
       root.append(tag);
     }
     this.layer.append(root);
+  }
+
+  /**
+   * A friend's animation has arrived: if the owner's emote is a custom image still showing `from`, it shows `to` from the
+   * first frame. Its place, effect, tag and timer stay.
+   */
+  swap(owner: string, from: string, to: string): void {
+    const c = this.live.get(owner)?.custom;
+    if (!c || c.src !== from) return;
+    c.src = to;
+    c.fallBackTo(from); // an original that was evicted or fails to decode leaves the still that was showing
+    c.img.src = to;
   }
 
   /** Removes the owner's emote at once, if it has one. */

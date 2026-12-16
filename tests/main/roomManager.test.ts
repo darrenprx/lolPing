@@ -12,7 +12,7 @@ import {
 } from '../../src/shared/roomProtocol';
 import { FakeTransport } from './fixtures/fakeTransport';
 
-const KEYS: RoomKeys = { msgKey: Buffer.alloc(32, 1), relayTopic: 'room' };
+const KEYS: RoomKeys = { msgKey: Buffer.alloc(32, 1), animKey: Buffer.alloc(32, 3), relayTopic: 'room' };
 const CODE = makeRoomCode(Uint8Array.from([1, 2, 3, 4, 5, 6, 7, 8, 9]));
 const SELF = peerIdOf(makeIdentity(new Uint8Array(32).fill(0xab)).pk);
 
@@ -79,6 +79,7 @@ let emotes: RemoteEmote[];
 let texts: RemoteText[];
 let toasts: RoomToast[];
 let saved: (string | null)[];
+let serving: boolean;
 
 function sentMessages(to?: string): RoomMessage[] {
   return lan.sent
@@ -100,6 +101,7 @@ beforeEach(() => {
   texts = [];
   toasts = [];
   saved = [];
+  serving = false;
   room = new RoomManager({
     transports: [lan],
     now: () => Date.now(),
@@ -108,7 +110,7 @@ beforeEach(() => {
     appVersion: '0.3.0',
     profile: () => profile,
     resolveTarget: (d) => (d === 1 ? { displayId: 100, width: 1920, height: 1080 } : null),
-    announceEmotes: () => [],
+    announceEmotes: () => [], serveAnim: () => serving,
   });
   room.on('remotePing', (p: RemotePing) => pings.push(p));
   room.on('remoteEmote', (p: RemoteEmote) => emotes.push(p));
@@ -568,7 +570,7 @@ describe('outgoing', () => {
     let n = 0;
     const fresh = new RoomManager({
       transports: [lan], now: () => Date.now(), randomBytes: (k) => Uint8Array.from({ length: k }, () => ++n & 255),
-      deriveKeys: async () => KEYS, appVersion: '0.3.0', profile: () => profile, resolveTarget: () => null, announceEmotes: () => [],
+      deriveKeys: async () => KEYS, appVersion: '0.3.0', profile: () => profile, resolveTarget: () => null, announceEmotes: () => [], serveAnim: () => false,
     });
     await fresh.join(CODE);
     const first = sentMessages('*').at(-1)!;
@@ -584,7 +586,7 @@ describe('outgoing', () => {
   it('goes back to idle and reports failure when the keys cannot be derived', async () => {
     const broken = new RoomManager({
       transports: [lan], now: () => Date.now(), randomBytes: (k) => new Uint8Array(k), appVersion: '0.3.0',
-      deriveKeys: async () => { throw new Error('out of memory'); }, profile: () => profile, resolveTarget: () => null, announceEmotes: () => [],
+      deriveKeys: async () => { throw new Error('out of memory'); }, profile: () => profile, resolveTarget: () => null, announceEmotes: () => [], serveAnim: () => false,
     });
     expect(await broken.join(CODE)).toEqual({ ok: false, error: 'failed' });
     expect(broken.state().phase).toBe('idle');
@@ -614,7 +616,7 @@ describe('two transports', () => {
       transports: [lan, net], now: () => Date.now(), randomBytes: (n) => new Uint8Array(n).fill(0xcd),
       deriveKeys: async () => KEYS, appVersion: '0.3.0', profile: () => profile,
       resolveTarget: () => ({ displayId: 1, width: 100, height: 100 }),
-      announceEmotes: () => [],
+      announceEmotes: () => [], serveAnim: () => false,
     });
     both.on('remotePing', (p: RemotePing) => got.push(p));
     await both.join(CODE);
@@ -668,7 +670,7 @@ describe('internet over a shared transport', () => {
       transports, now: () => Date.now(), randomBytes: (n) => new Uint8Array(n).fill(0xef),
       deriveKeys: async () => KEYS, appVersion: '0.4.0', profile: () => profile,
       resolveTarget: () => ({ displayId: 1, width: 100, height: 100 }),
-      announceEmotes: () => [],
+      announceEmotes: () => [], serveAnim: () => false,
     });
     r.on('toast', (t: RoomToast) => gone.push(t));
     return r;
@@ -883,7 +885,7 @@ describe('emote transfers', () => {
       transports: [lan], now: () => Date.now(), randomBytes: (n) => new Uint8Array(n).fill(0xab),
       deriveKeys: async () => KEYS, appVersion: '0.5.1', profile: () => profile,
       resolveTarget: (d) => (d === 1 ? { displayId: 100, width: 1920, height: 1080 } : null),
-      announceEmotes: () => [hash],
+      announceEmotes: () => [hash], serveAnim: () => false,
     });
     r.on('emotes', (peer: string, hashes: string[]) => emotes.push({ peer, hashes }));
     r.on('want', (w: RoomMessage) => wants.push(w));
@@ -984,7 +986,7 @@ describe('emote transfer gating (audit regressions)', () => {
       transports: [lan], now: () => Date.now(), randomBytes: (n) => new Uint8Array(n).fill(0xab),
       deriveKeys: async () => KEYS, appVersion: '0.5.2', profile: () => profile,
       resolveTarget: (d) => (d === 1 ? { displayId: 100, width: 1920, height: 1080 } : null),
-      announceEmotes: () => [],
+      announceEmotes: () => [], serveAnim: () => false,
     });
   });
 
@@ -1205,6 +1207,125 @@ describe('room text and votes', () => {
     room.sendText('hello', { d: 1, x: 0, y: 0 });
     room.sendBallot('0a1b2c3d', true);
     expect(lan.sent).toHaveLength(0);
+  });
+});
+
+describe('animated originals', () => {
+  const presences = (): Record<string, unknown>[] => lan.sent
+    .map((x) => decodeSigned(open(KEYS.msgKey, x.packet) ?? new Uint8Array())?.msg)
+    .filter((m): m is RoomMessage => m?.t === 'presence') as unknown as Record<string, unknown>[];
+
+  it('announces an only while serveAnim says so', async () => {
+    serving = true;
+    await joinActive();
+    expect(presences().at(-1)?.an).toBe(1);
+    serving = false;
+    lan.sent = [];
+    room.profileChanged();
+    expect('an' in (presences().at(-1) ?? {})).toBe(false);
+  });
+
+  it('lists a member in animPeers only with an, a LAN route and a proved key', async () => {
+    await joinActive();
+    const sam = new SignedRemote(7, 'lan:10.0.0.7:47474', lan);
+    sam.presence({ em: ['ab'.repeat(16)] });
+    expect(room.animPeers()).toEqual([]);
+    sam.presence({ em: ['ab'.repeat(16)], an: 1 });
+    const [peer] = room.animPeers();
+    expect(peer).toMatchObject({ peer: sam.peer, em: ['ab'.repeat(16)], ip: '10.0.0.7' });
+    const bytes = new TextEncoder().encode('hello');
+    expect(verifyBody(peer.pk, bytes, signBody(sam.id, bytes))).toBe(true);
+    new Remote('2222222222222222', 'lan:10.0.0.8:47474', lan).presence({ an: 1 }); // unsigned: no proved key
+    expect(room.animPeers().map((p) => p.peer)).toEqual([sam.peer]);
+    sam.presence({ em: [] });
+    expect(room.animPeers()).toEqual([]);
+  });
+
+  it('leaves a muted member out of animPeers and membersAt until unmuted', async () => {
+    await joinActive();
+    const sam = new SignedRemote(7, 'lan:10.0.0.7:47474', lan);
+    sam.presence({ an: 1 });
+    room.muteMember(sam.peer, true);
+    expect(room.animPeers()).toEqual([]);
+    expect(room.membersAt('10.0.0.7')).toEqual([]);
+    room.muteMember(sam.peer, false);
+    expect(room.animPeers().map((p) => p.peer)).toEqual([sam.peer]);
+    expect(room.membersAt('10.0.0.7')).toEqual([sam.peer]);
+  });
+
+  it('leaves a member who needs an update out of animPeers and membersAt', async () => {
+    await joinActive();
+    const sam = new SignedRemote(7, 'lan:10.0.0.7:47474', lan);
+    sam.presence({ an: 1, proto: 2 });
+    expect(room.state().members[1].needsUpdate).toBe(true);
+    expect(room.animPeers()).toEqual([]);
+    expect(room.membersAt('10.0.0.7')).toEqual([]);
+  });
+
+  it('lists nobody before joining and after leaving', async () => {
+    expect(room.animPeers()).toEqual([]);
+    await joinActive();
+    new SignedRemote(7, 'lan:10.0.0.7:47474', lan).presence({ an: 1 });
+    expect(room.animPeers()).toHaveLength(1);
+    room.leave();
+    expect(room.animPeers()).toEqual([]);
+    expect(room.membersAt('10.0.0.7')).toEqual([]);
+  });
+
+  describe('with a relay as well', () => {
+    let net: FakeTransport;
+    let both: RoomManager;
+    let sam: SignedRemote;
+    beforeEach(async () => {
+      net = new FakeTransport('internet');
+      both = new RoomManager({
+        transports: [lan, net], now: () => Date.now(), randomBytes: (n) => new Uint8Array(n).fill(0xcd),
+        deriveKeys: async () => KEYS, appVersion: '0.3.0', profile: () => profile,
+        resolveTarget: () => null, announceEmotes: () => [], serveAnim: () => false,
+      });
+      await both.join(CODE);
+      await vi.advanceTimersByTimeAsync(3000);
+      sam = new SignedRemote(7, 'lan:10.0.0.7:47474', lan);
+      sam.presence({ an: 1 });
+    });
+    afterEach(() => both.quit());
+
+    it('drops a member from animPeers once only a relay reaches them', async () => {
+      expect(both.animPeers()).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(7000); // past the LAN path's alive window
+      net.deliver('net:x', sam.packet({ t: 'presence', proto: 1, app: '1', name: 'Sam', color: 1, status: 'on', an: 1 }));
+      expect(both.state().members[1].path).toBe('internet');
+      expect(both.animPeers()).toEqual([]);
+      expect(both.membersAt('10.0.0.7')).toEqual([]);
+    });
+
+    it('finds members by their LAN address with membersAt', () => {
+      expect(both.membersAt('10.0.0.7')).toEqual([sam.peer]);
+      expect(both.membersAt('10.0.0.8')).toEqual([]);
+      expect(both.membersAt('10.0.0.7:47474')).toEqual([]);
+    });
+  });
+
+  it('signs with the session identity so the key our presence proves verifies it', async () => {
+    serving = true; // our presence says an: 1, so the other app lists us in animPeers with that key
+    await joinActive();
+    const lan2 = new FakeTransport('lan');
+    const other = new RoomManager({
+      transports: [lan2], now: () => Date.now(), randomBytes: (n) => new Uint8Array(n).fill(0xcd),
+      deriveKeys: async () => KEYS, appVersion: '0.3.0', profile: () => profile,
+      resolveTarget: () => null, announceEmotes: () => [], serveAnim: () => false,
+    });
+    try {
+      await other.join(CODE);
+      for (const x of lan.sent) lan2.deliver('lan:10.0.0.9:47474', x.packet); // the other app hears our presence
+      const key = other.animPeers().find((p) => p.peer === room.self)?.pk;
+      if (!key) throw new Error('presence not heard');
+      const bytes = new TextEncoder().encode('hello');
+      expect(verifyBody(key, bytes, room.signDetached(bytes))).toBe(true);
+      expect(verifyBody(key, new TextEncoder().encode('hullo'), room.signDetached(bytes))).toBe(false);
+    } finally {
+      other.quit();
+    }
   });
 });
 
