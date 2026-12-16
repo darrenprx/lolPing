@@ -7,7 +7,9 @@ import type { PingTag } from '../../shared/ipc';
 import type { Platform } from '../../shared/platform';
 import { sanitizeName } from '../../shared/roomProtocol';
 import type { Settings } from '../../shared/settings';
-import { AGENT_PRESETS, agentPrompt, presetForClient, type AgentRunSpec } from '../../shared/teammate/agents';
+import {
+  AGENT_PRESETS, agentPrompt, presetForClient, signInNeeded, type AgentRunSpec,
+} from '../../shared/teammate/agents';
 import { AskMachine, type AskFailure, type Spot } from '../../shared/teammate/askMachine';
 import type { BridgeContent } from '../../shared/teammate/bridgeProtocol';
 import type { SystemTextLayer } from '../../shared/teammate/contextProtocol';
@@ -1030,6 +1032,8 @@ export class AskController extends EventEmitter {
     const result = await agentRun.done;
     if (!this.alive(run)) return;
     if (!drew(run)) {
+      const signIn = profile.preset === 'custom' ? null : signInNeeded(AGENT_PRESETS[profile.preset], result);
+      if (signIn) return this.fail(run, 'agent', words.agent.signIn(name, signIn));
       const error = result.error?.trim() ?? '';
       return this.fail(run, 'agent', error
         ? words.agent.error(name, error.slice(0, AGENT_ERROR_MAX)) : words.agent.stopped(name));

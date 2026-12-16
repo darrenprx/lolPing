@@ -17,6 +17,12 @@ export interface AgentRunSpec {
 
 export interface AgentParsed { session?: string; error?: string }
 
+/** How an agent run ended, as the runner reports it: `tail` is the end of stdout and of stderr. */
+export interface AgentExit { code: number | null; error: string | null; tail: string }
+
+/** How the user signs an agent in: a command to run, the agent to open (and a command to type in it), or its app. */
+export type AgentSignIn = { run: string } | { open: string; type: string | null } | { app: true };
+
 export interface AgentPreset {
   id: AgentPresetId;
   /** Product name, the same in every language. */
@@ -42,6 +48,9 @@ export interface AgentPreset {
   parse(line: string): AgentParsed;
   /** argv to continue a session in a terminal. */
   openArgs(session: string): string[];
+  /** How a failed run shows the agent isn't signed in (`exit` has no colour codes), and how to sign in. Null where no
+   *  signed-out run was seen, or where the agent answers without signing in. */
+  signIn: { failed(exit: AgentExit): boolean; how: AgentSignIn } | null;
 }
 
 /** Text in an MCP client's own name (what it sends in `initialize`) and the preset it marks. */
@@ -233,6 +242,22 @@ function droidParse(line: string): AgentParsed {
   return parsed(text(o.session_id), o.type === 'error' ? text(o.message) ?? 'error' : undefined);
 }
 
+const ANSI = new RegExp('\\u001b\\[[0-9;]*[A-Za-z]', 'g');
+const plain = (s: string): string => s.replace(ANSI, '');
+const errorSays = (re: RegExp) => (e: AgentExit): boolean => e.error !== null && re.test(e.error);
+const tailSays = (re: RegExp) => (e: AgentExit): boolean => re.test(e.tail);
+
+/** How to sign in, when a failed run shows the agent isn't signed in; else null. */
+export function signInNeeded(preset: AgentPreset, exit: AgentExit): AgentSignIn | null {
+  if (preset.signIn === null || exit.code === 0) return null;
+  const clean: AgentExit = { code: exit.code, error: exit.error === null ? null : plain(exit.error), tail: plain(exit.tail) };
+  return preset.signIn.failed(clean) ? preset.signIn.how : null;
+}
+
+// Each test comes from the agent's own output when it ran headless and signed out. Fields of a JSON line are matched
+// unescaped, so the same words inside a tool result (escaped in the JSON) don't count.
+const claudeSignedOut = tailSays(/"api_error":"no_credential"/);
+const geminiSignedOut = errorSays(/^Please set an Auth method\b/);
 
 const STREAM_JSON = ['--output-format', 'stream-json'];
 
@@ -248,6 +273,7 @@ export const AGENT_PRESETS: Readonly<Record<AgentPresetId, AgentPreset>> = {
     env: noEnv,
     parse: claudeParse,
     openArgs: (id) => ['--resume', id],
+    signIn: { failed: claudeSignedOut, how: { run: 'claude auth login' } },
   },
   dsh: {
     id: 'dsh', name: 'DeepSeek Harness', bin: 'dsh', checked: true, consent: false, mcp: 'run', approvals: 'none',
@@ -258,6 +284,7 @@ export const AGENT_PRESETS: Readonly<Record<AgentPresetId, AgentPreset>> = {
     env: noEnv,
     parse: dshParse,
     openArgs: (id) => ['tui', '--resume', id],
+    signIn: { failed: errorSays(/\bMISSING_CREDENTIAL\b/), how: { app: true } },
   },
   codex: {
     id: 'codex', name: 'Codex', bin: 'codex', checked: true, consent: false, mcp: 'run', approvals: 'own',
@@ -275,6 +302,7 @@ export const AGENT_PRESETS: Readonly<Record<AgentPresetId, AgentPreset>> = {
     env: noEnv,
     parse: codexParse,
     openArgs: (id) => ['resume', id],
+    signIn: { failed: errorSays(/401 Unauthorized: Missing bearer or basic authentication/), how: { run: 'codex login' } },
   },
   gemini: {
     id: 'gemini', name: 'Gemini CLI', bin: 'gemini', checked: false, consent: false, mcp: 'run', approvals: 'own',
@@ -283,6 +311,8 @@ export const AGENT_PRESETS: Readonly<Record<AgentPresetId, AgentPreset>> = {
     env: (s) => ({ GEMINI_CLI_SYSTEM_SETTINGS_PATH: s.mcpConfigPath }),
     parse: initLine,
     openArgs: (id) => ['--resume', id],
+    // 41 is Gemini CLI's exit code for an authentication failure.
+    signIn: { failed: (e) => e.code === 41 || geminiSignedOut(e), how: { open: 'gemini', type: null } },
   },
   qwen: {
     id: 'qwen', name: 'Qwen Code', bin: 'qwen', checked: false, consent: false, mcp: 'run', approvals: 'own',
@@ -291,6 +321,7 @@ export const AGENT_PRESETS: Readonly<Record<AgentPresetId, AgentPreset>> = {
     env: (s) => ({ QWEN_CODE_SYSTEM_SETTINGS_PATH: s.mcpConfigPath }),
     parse: initLine,
     openArgs: (id) => ['--resume', id],
+    signIn: { failed: tailSays(/No auth type is selected\./), how: { open: 'qwen', type: null } },
   },
   copilot: {
     id: 'copilot', name: 'Copilot CLI', bin: 'copilot', checked: false, consent: false, mcp: 'run', approvals: 'own',
@@ -304,6 +335,7 @@ export const AGENT_PRESETS: Readonly<Record<AgentPresetId, AgentPreset>> = {
     env: noEnv,
     parse: copilotParse,
     openArgs: (id) => [`--resume=${id}`],
+    signIn: { failed: errorSays(/^Error: No authentication information found\./), how: { run: 'copilot login' } },
   },
   cursor: {
     id: 'cursor', name: 'Cursor CLI', bin: 'cursor-agent', checked: false, consent: false, mcp: 'user',
@@ -313,6 +345,7 @@ export const AGENT_PRESETS: Readonly<Record<AgentPresetId, AgentPreset>> = {
     env: noEnv,
     parse: sessionIdLine,
     openArgs: (id) => ['--resume', id],
+    signIn: null,
   },
   opencode: {
     id: 'opencode', name: 'opencode', bin: 'opencode', checked: false, consent: false, mcp: 'run', approvals: 'own',
@@ -323,6 +356,8 @@ export const AGENT_PRESETS: Readonly<Record<AgentPresetId, AgentPreset>> = {
     env: (s) => ({ OPENCODE_CONFIG: s.mcpConfigPath }),
     parse: opencodeParse,
     openArgs: (id) => ['--session', id],
+    // opencode answers on its free models without signing in.
+    signIn: null,
   },
   kimi: {
     id: 'kimi', name: 'Kimi Code', bin: 'kimi', checked: false, consent: false, mcp: 'run', approvals: 'own',
@@ -332,6 +367,7 @@ export const AGENT_PRESETS: Readonly<Record<AgentPresetId, AgentPreset>> = {
     // These are the retired kimi-cli's flags; Kimi Code 2.x takes others, so no run of either was seen to parse.
     parse: noParse,
     openArgs: (id) => ['-r', id],
+    signIn: null,
   },
   auggie: {
     id: 'auggie', name: 'Auggie', bin: 'auggie', checked: false, consent: false, mcp: 'run', approvals: 'own',
@@ -343,6 +379,7 @@ export const AGENT_PRESETS: Readonly<Record<AgentPresetId, AgentPreset>> = {
     env: noEnv,
     parse: auggieParse,
     openArgs: (id) => ['--session', id],
+    signIn: { failed: errorSays(/^No API key found for /), how: { run: 'auggie auth login' } },
   },
   goose: {
     id: 'goose', name: 'Goose', bin: 'goose', checked: false, consent: false, mcp: 'run', approvals: 'own',
@@ -359,6 +396,9 @@ export const AGENT_PRESETS: Readonly<Record<AgentPresetId, AgentPreset>> = {
     env: noEnv,
     parse: gooseParse,
     openArgs: (id) => ['session', '-r', '--session-id', id],
+    signIn: {
+      failed: tailSays(/^\s*error: No provider configured\. Run 'goose configure' first\.$/m), how: { run: 'goose configure' },
+    },
   },
   droid: {
     id: 'droid', name: 'Droid', bin: 'droid', checked: false, consent: false, mcp: 'user',
@@ -368,6 +408,7 @@ export const AGENT_PRESETS: Readonly<Record<AgentPresetId, AgentPreset>> = {
     env: noEnv,
     parse: droidParse,
     openArgs: (id) => ['--resume', id],
+    signIn: { failed: tailSays(/"error_code":"auth_error"/), how: { open: 'droid', type: '/login' } },
   },
   qoder: {
     id: 'qoder', name: 'Qoder CLI', bin: 'qodercli', checked: false, consent: false, mcp: 'user', approvals: 'own',
@@ -377,6 +418,7 @@ export const AGENT_PRESETS: Readonly<Record<AgentPresetId, AgentPreset>> = {
     env: noEnv,
     parse: claudeParse,
     openArgs: (id) => ['--resume', id],
+    signIn: { failed: errorSays(/^Not logged in \u00b7 Please run \/login/), how: { run: 'qodercli login' } },
   },
   kiro: {
     id: 'kiro', name: 'Kiro CLI', bin: 'kiro-cli', checked: false, consent: false, mcp: 'user',
@@ -387,5 +429,6 @@ export const AGENT_PRESETS: Readonly<Record<AgentPresetId, AgentPreset>> = {
     // Kiro CLI's headless chat prints no session id.
     parse: noParse,
     openArgs: (id) => ['chat', '--resume-id', id],
+    signIn: null,
   },
 };

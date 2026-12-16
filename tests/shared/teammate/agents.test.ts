@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  AGENT_PRESET_IDS, AGENT_PRESETS, agentPrompt, DISPLAY_TOOLS, presetForClient, type AgentPresetId,
-  type AgentRunSpec,
+  AGENT_PRESET_IDS, AGENT_PRESETS, agentPrompt, DISPLAY_TOOLS, presetForClient, signInNeeded, type AgentExit,
+  type AgentPresetId, type AgentRunSpec,
 } from '../../../src/shared/teammate/agents';
 
 const ASK_DIR = 'C:\\a b&c';
@@ -388,6 +388,118 @@ describe('agents', () => {
       const s = spec();
       const names = [...Object.keys(AGENT_PRESETS[id].env(s)), ...Object.keys(s.bridge.env)];
       for (const name of names) expect(name, id).not.toMatch(/KEY|PASSWORD|SECRET|TOKEN/i);
+    }
+  });
+});
+
+// What each CLI left when it ran headless and signed out, from real runs on Windows (paths and request ids replaced).
+const SIGNED_OUT: Array<[AgentPresetId, AgentExit]> = [
+  // Claude Code 2.1.346: the assistant line carries the failure as fields, the result line as text.
+  ['claude', {
+    code: 1, error: 'Not logged in \u00b7 Please run /login',
+    tail: '{"type":"assistant","message":{"content":[{"type":"text","text":"Not logged in \u00b7 Please run /login"}]},'
+      + '"session_id":"829993a8","error":"authentication_failed","is_api_error_message":true,"api_error":"no_credential"}\n'
+      + '{"type":"result","is_error":true,"api_error":"no_credential","result":"Not logged in \u00b7 Please run /login"}\n',
+  }],
+  // DeepSeek Harness, the sample the dsh preset was built from.
+  ['dsh', { code: 1, error: 'dsh: MISSING_CREDENTIAL: llm-deepseek: no API key', tail: '' }],
+  // Codex CLI 0.174 with an empty CODEX_HOME: five retries, then turn.failed.
+  ['codex', {
+    code: 1,
+    error: 'unexpected status 401 Unauthorized: Missing bearer or basic authentication in header, url: '
+      + 'https://api.openai.com/v1/responses, cf-ray: RAY, request id: REQ',
+    tail: '{"type":"turn.failed","error":{"message":"unexpected status 401 Unauthorized: Missing bearer or basic '
+      + 'authentication in header, url: https://api.openai.com/v1/responses, cf-ray: RAY, request id: REQ"}}\n'
+      + 'Reading additional input from stdin...\n',
+  }],
+  // Gemini CLI 0.74.0 exits 41.
+  ['gemini', {
+    code: 41,
+    error: 'Please set an Auth method in your C:\\Users\\me\\.gemini\\settings.json or specify one of the following '
+      + 'environment variables before running: GEMINI_API_KEY, GOOGLE_GENAI_USE_VERTEXAI, GOOGLE_GENAI_USE_GCA',
+    tail: '',
+  }],
+  // Qwen Code 0.30.3 says it on stdout only.
+  ['qwen', {
+    code: 1, error: null,
+    tail: '{"type":"result","subtype":"error_during_execution","session_id":"e2cbcb82","is_error":true,"num_turns":0,'
+      + '"error":{"message":"No auth type is selected. Please configure an auth type (e.g. via settings or `--auth-type`) '
+      + 'before running in non-interactive mode."}}\n',
+  }],
+  // Copilot CLI 1.0.128 says it on stderr.
+  ['copilot', {
+    code: 1, error: 'Error: No authentication information found.',
+    tail: '{"type":"result","sessionId":"8fa0957d","exitCode":1}\n\nError: No authentication information found.\n\n'
+      + 'To authenticate, you can use any of the following methods:\n  \u2022 Start \'copilot\' and run the \'/login\' command\n',
+  }],
+  // Auggie 1.2.3.
+  ['auggie', {
+    code: 1, error: 'No API key found for unknown.',
+    tail: '{"type":"session","version":3,"id":"191fbe39"}\n\nNo API key found for unknown.\n\nUse /login or set an API key '
+      + 'environment variable.\n',
+  }],
+  // Goose 1.63.0 with no provider: stdout only.
+  ['goose', { code: 1, error: null, tail: '\n  error: No provider configured. Run \'goose configure\' first.\n\n\n' }],
+  // Droid 1.35.0.
+  ['droid', {
+    code: 1,
+    error: 'Error: Authentication failed. Please log in using /login or set a valid FACTORY_API_KEY environment variable.',
+    tail: '{"type":"error","source":"cli","message":"Error: Authentication failed. Please log in using /login or set a valid '
+      + 'FACTORY_API_KEY environment variable.","error_code":"auth_error","session_id":"71e58267"}\n',
+  }],
+  // Qoder CLI 1.1.114 colours its stderr line.
+  ['qoder', {
+    code: 1, error: '\u001b[31mNot logged in \u00b7 Please run /login\u001b[0m',
+    tail: '\n\u001b[31mNot logged in \u00b7 Please run /login\u001b[0m\n',
+  }],
+];
+
+describe('signInNeeded', () => {
+  it('knows each agent\'s signed-out failure and says how to sign in', () => {
+    const how = Object.fromEntries(SIGNED_OUT.map(([id, exit]) => [id, signInNeeded(AGENT_PRESETS[id], exit)]));
+    expect(how).toEqual({
+      claude: { run: 'claude auth login' },
+      dsh: { app: true },
+      codex: { run: 'codex login' },
+      gemini: { open: 'gemini', type: null },
+      qwen: { open: 'qwen', type: null },
+      copilot: { run: 'copilot login' },
+      auggie: { run: 'auggie auth login' },
+      goose: { run: 'goose configure' },
+      droid: { open: 'droid', type: '/login' },
+      qoder: { run: 'qodercli login' },
+    });
+  });
+
+  it('takes a run that exited cleanly as signed in, whatever it printed', () => {
+    for (const [id, exit] of SIGNED_OUT) expect(signInNeeded(AGENT_PRESETS[id], { ...exit, code: 0 }), id).toBeNull();
+  });
+
+  it('knows Gemini CLI\'s authentication exit code without the text', () => {
+    expect(signInNeeded(AGENT_PRESETS.gemini, { code: 41, error: null, tail: '' })).toEqual({ open: 'gemini', type: null });
+    expect(signInNeeded(AGENT_PRESETS.gemini, { code: 1, error: 'quota', tail: '' })).toBeNull();
+  });
+
+  it('leaves other failures alone', () => {
+    const claude = AGENT_PRESETS.claude;
+    expect(signInNeeded(claude, { code: 1, error: 'API Error: 529 Overloaded', tail: '' })).toBeNull();
+    // The same words inside a tool result arrive escaped in the JSON, so they don't count.
+    const echoed = '{"type":"user","message":{"content":[{"type":"tool_result",'
+      + '"content":"{\\"api_error\\":\\"no_credential\\"}"}]}}\n';
+    expect(signInNeeded(claude, { code: 1, error: 'stopped', tail: echoed })).toBeNull();
+    expect(signInNeeded(AGENT_PRESETS.codex, {
+      code: 1, error: 'unexpected status 500 Internal Server Error', tail: '{"type":"turn.failed"}',
+    })).toBeNull();
+    expect(signInNeeded(AGENT_PRESETS.droid, {
+      code: 1, error: 'Error: rate limited', tail: '{"type":"error","error_code":"rate_limit"}',
+    })).toBeNull();
+  });
+
+  it('detects nothing for agents whose signed-out run wasn\'t seen, or that answer without signing in', () => {
+    const anything: AgentExit = { code: 1, error: 'Not logged in \u00b7 Please run /login', tail: 'No provider configured.' };
+    for (const id of ['opencode', 'cursor', 'kimi', 'kiro'] as const) {
+      expect(AGENT_PRESETS[id].signIn, id).toBeNull();
+      expect(signInNeeded(AGENT_PRESETS[id], anything), id).toBeNull();
     }
   });
 });

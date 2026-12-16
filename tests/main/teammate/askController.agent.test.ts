@@ -451,9 +451,9 @@ describe('AskController with an agent', () => {
     h.ctl.ask([spot('danger')]);
     await flush();
     h.ctl.agentTools(h.token());
-    h.started[0].exit({ code: 1, error: 'Not logged in · Please run /login' });
+    h.started[0].exit({ code: 1, error: 'API Error: 529 Overloaded' });
     await flush();
-    expect(h.lines()).toEqual(['Claude Code: Not logged in · Please run /login']);
+    expect(h.lines()).toEqual(['Claude Code: API Error: 529 Overloaded']);
     expect(h.pings.map((p) => p.id)).toEqual(['omw', 'missing']);
     expect(h.appends).toEqual([]);
 
@@ -468,6 +468,33 @@ describe('AskController with an agent', () => {
     h.started[2].exit({ code: 0 });
     await flush();
     expect(h.lines().at(-1)).toBe('Claude Code stopped without answering.');
+  });
+
+  it('says how to sign in when the agent stopped because it isn\'t signed in', async () => {
+    const line = async (preset: AgentProfile['preset'], exit: Partial<AgentResult>, lang: 'en' | 'zh-CN' = 'en') => {
+      const h = harness({ teammate: { profiles: [agent({ preset, name: 'Mine' })], defaultProfile: 'cc' }, lang });
+      h.ctl.ask([spot('danger')]);
+      await flush();
+      h.started[0].exit(exit);
+      await flush();
+      expect(h.pings.map((p) => p.id)).toEqual(['missing']);
+      return h.lines().at(-1);
+    };
+    const claude = { code: 1, error: 'Not logged in · Please run /login', tail: '{"type":"result","api_error":"no_credential"}' };
+    expect(await line('claude', claude)).toBe('Claude Code isn’t signed in. Run claude auth login in a terminal.');
+    expect(await line('claude', claude, 'zh-CN')).toBe('Claude Code 还没有登录。请在终端里运行 claude auth login。');
+    const droid = { code: 1, error: 'Error: Authentication failed.', tail: '{"type":"error","error_code":"auth_error"}' };
+    expect(await line('droid', droid)).toBe('Droid isn’t signed in. Run droid in a terminal and type /login.');
+    expect(await line('droid', droid, 'zh-CN')).toBe('Droid 还没有登录。请在终端里运行 droid，然后输入 /login。');
+    expect(await line('gemini', { code: 41 })).toBe('Gemini CLI isn’t signed in. Run gemini in a terminal and sign in there.');
+    expect(await line('gemini', { code: 41 }, 'zh-CN')).toBe('Gemini CLI 还没有登录。请在终端里运行 gemini，在里面登录。');
+    const dsh = { code: 1, error: 'dsh: MISSING_CREDENTIAL: llm-deepseek: no API key' };
+    expect(await line('dsh', dsh)).toBe(
+      'DeepSeek Harness isn’t signed in. Open DeepSeek Harness and sign in, or save a key there.',
+    );
+    expect(await line('dsh', dsh, 'zh-CN')).toBe('DeepSeek Harness 还没有登录。请打开 DeepSeek Harness 登录，或在里面保存密钥。');
+    // A custom command has no preset to read its output by, so its own line shows.
+    expect(await line('custom', claude)).toBe('Mine: Not logged in · Please run /login');
   });
 
   it('fails at once when the command is not found', async () => {
