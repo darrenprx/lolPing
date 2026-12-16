@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { animOn, originalResolver, ServeSwitch, shouldServe } from '../../src/main/animGate';
+import { animOn, isAnnounced, originalResolver, planAnimSync, ServeSwitch, shouldServe } from '../../src/main/animGate';
 import { AnimServer } from '../../src/main/animServer';
 
 const ON = { enabled: true, friendEmotes: true, emotesFeature: true };
@@ -14,18 +14,79 @@ describe('animOn', () => {
 });
 
 describe('shouldServe', () => {
+  const room = { inRoom: true, roomsFeature: true, animOn: true };
+
   it('serves only in an active room while originals move', () => {
-    expect(shouldServe({ inRoom: true, animOn: animOn(ON) })).toBe(true);
-    expect(shouldServe({ inRoom: false, animOn: animOn(ON) })).toBe(false);
+    expect(shouldServe(room)).toBe(true);
+    expect(shouldServe({ ...room, inRoom: false })).toBe(false);
   });
 
-  it('serves nothing while paused, even in a room', () => {
-    expect(shouldServe({ inRoom: true, animOn: animOn({ ...ON, enabled: false }) })).toBe(false);
+  it('serves nothing while paused or with rooms off, even in a room', () => {
+    expect(shouldServe({ ...room, animOn: animOn({ ...ON, enabled: false }) })).toBe(false);
+    expect(shouldServe({ ...room, roomsFeature: false })).toBe(false);
+  });
+});
+
+describe('isAnnounced', () => {
+  const peers = [{ peer: 'p1', em: ['h1', 'h2'] }, { peer: 'p2', em: ['h3'] }];
+
+  it('accepts a hash the member announced', () => {
+    expect(isAnnounced(peers, 'p1', 'h2')).toBe(true);
+  });
+
+  it('rejects a hash the member never announced, even if another member did', () => {
+    expect(isAnnounced(peers, 'p1', 'h3')).toBe(false);
+    expect(isAnnounced(peers, 'p1', 'random')).toBe(false);
+  });
+
+  it('rejects a member the room does not list as serving', () => {
+    expect(isAnnounced(peers, 'p9', 'h1')).toBe(false);
+    expect(isAnnounced([], 'p1', 'h1')).toBe(false);
+  });
+});
+
+describe('planAnimSync', () => {
+  const idle = { room: null, on: false };
+  const inRoom = { room: 'ABC', phase: 'active', on: true, roomsFeature: true };
+
+  it('leaves, warms and serves when a room is joined with originals on', () => {
+    expect(planAnimSync(idle, inRoom)).toEqual({
+      next: { room: 'ABC', on: true }, leave: true, warm: true, tick: true, serve: true,
+    });
+  });
+
+  it('leaves without warming when the room is gone', () => {
+    const plan = planAnimSync({ room: 'ABC', on: true }, { ...inRoom, room: null, phase: 'idle' });
+    expect(plan).toMatchObject({ leave: true, warm: false, tick: false, serve: false });
+  });
+
+  it('leaves again when another room replaces the old one', () => {
+    const plan = planAnimSync({ room: 'ABC', on: true }, { ...inRoom, room: 'XYZ' });
+    expect(plan).toMatchObject({ leave: true, warm: true });
+  });
+
+  it('does nothing for a repeat of the same state', () => {
+    expect(planAnimSync({ room: 'ABC', on: true }, inRoom)).toEqual({
+      next: { room: 'ABC', on: true }, leave: false, warm: false, tick: false, serve: true,
+    });
+  });
+
+  it('ticks and stops serving when a pause switches originals off', () => {
+    expect(planAnimSync({ room: 'ABC', on: true }, { ...inRoom, on: false })).toMatchObject({
+      leave: false, tick: true, serve: false,
+    });
+  });
+
+  it('does not serve while the room is still connecting or rooms are off', () => {
+    expect(planAnimSync(idle, { ...inRoom, phase: 'connecting' }).serve).toBe(false);
+    expect(planAnimSync(idle, { ...inRoom, roomsFeature: false }).serve).toBe(false);
   });
 });
 
 describe('originalResolver', () => {
-  const bound = (peer: string, hash: string): string | null => (peer === 'p1' && hash === 'h1' ? 'lolping://emotes/a.anim' : null);
+  const bound = (peer: string, hash: string): string | null => (
+    peer === 'p1' && hash === 'h1' ? 'lolping://emotes/a.anim' : null
+  );
 
   it('gives the sender\'s bound original while originals move', () => {
     expect(originalResolver(() => animOn(ON), bound)('p1', 'h1')).toBe('lolping://emotes/a.anim');
@@ -82,6 +143,16 @@ describe('ServeSwitch', () => {
     sw.set(false);
     expect(await starts[0]).toBe(false);
     expect(s.listening).toBe(false);
+  });
+
+  it('logs rather than rejects when the change callback throws', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const sw = new ServeSwitch({ start: () => Promise.resolve(true), stop: () => undefined }, () => {
+      throw new Error('boom');
+    });
+    sw.set(true);
+    await vi.waitFor(() => expect(warn).toHaveBeenCalled());
+    warn.mockRestore();
   });
 
   it('starts once per change, not on every repeat', async () => {

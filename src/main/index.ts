@@ -32,7 +32,7 @@ import { parseTextInput } from '../shared/textCommands';
 import { updateErrorText, type UpdateState } from '../shared/update';
 import { AnimCache } from './animCache';
 import { fetchOriginal } from './animClient';
-import { animOn, originalResolver, ServeSwitch, shouldServe } from './animGate';
+import { animOn, type AnimSyncState, isAnnounced, originalResolver, planAnimSync, ServeSwitch } from './animGate';
 import { AnimServer } from './animServer';
 import { AnimSync } from './animSync';
 import { registerAppScheme, serveAppScheme } from './appProtocol';
@@ -412,22 +412,17 @@ function start(): void {
   });
   // The presence says whether we serve, so it goes out again as soon as the listener opens or closes.
   const serveSwitch = new ServeSwitch(animServer, () => room.profileChanged());
-  let animRoom: string | null = null;
-  let animWasOn = false;
+  let animState: AnimSyncState = { room: null, on: false };
   /** Serving and fetching originals follow the room, the pause and the switches. Nothing carries over between rooms. */
-  const syncAnim = (): void => {
-    const { code, phase } = room.state();
-    const on = originalsOn();
-    if (code !== animRoom) {
-      animRoom = code;
-      animSync.leave();
-      if (code) void ownOriginals.warm(ownAnimated(settings));
-    }
-    serveSwitch.set(shouldServe({ inRoom: phase === 'active', animOn: on }));
-    if (on !== animWasOn) {
-      animWasOn = on;
-      animSync.tick(); // a pause or switch-off aborts transfers now, not at the next round
-    }
+  const syncAnim = (state: { code: string | null; phase: string } = room.state()): void => {
+    const plan = planAnimSync(animState, {
+      room: state.code, phase: state.phase, on: originalsOn(), roomsFeature: featureOn(settings, 'rooms'),
+    });
+    animState = plan.next;
+    if (plan.leave) animSync.leave();
+    if (plan.warm) void ownOriginals.warm(ownAnimated(settings));
+    serveSwitch.set(plan.serve);
+    if (plan.tick) animSync.tick(); // a pause or switch-off aborts transfers now, not at the next round
   };
   room.on('state', syncAnim);
   const roomState = (): RoomState => {
@@ -571,7 +566,10 @@ function start(): void {
     if (shared) room.sendPing(p.id, shared);
   });
   room.on('remoteEmote', (p: RemoteEmote) => {
-    if (isCustomRef(p.ref) && originalsOn()) animSync.placed(p.peer, customHash(p.ref)); // fetched first
+    // Only what the member announced is ever fetched, so a made-up ref must not queue a placement.
+    if (isCustomRef(p.ref) && originalsOn() && isAnnounced(room.animPeers(), p.peer, customHash(p.ref))) {
+      animSync.placed(p.peer, customHash(p.ref)); // fetched first
+    }
     if (featureOn(settings, 'emotes')) overlays.spawnRemoteEmote(p);
   });
   overlays.on('sharedEmote', (p: SharedEmote) => {
@@ -1249,7 +1247,9 @@ function start(): void {
       s.friendEmotes !== previous.friendEmotes || featureOn(s, 'emotes') !== featureOn(previous, 'emotes')
       || featureOn(s, 'rooms') !== featureOn(previous, 'rooms')
     ) syncAnim();
-    if (animRoom && ownAnimated(s).join() !== ownAnimated(previous).join()) void ownOriginals.warm(ownAnimated(s));
+    if (animState.room && ownAnimated(s).join() !== ownAnimated(previous).join()) {
+      void ownOriginals.warm(ownAnimated(s));
+    }
     if (s.autoUpdateCheck !== previous.autoUpdateCheck) updater?.setAutoCheck(s.autoUpdateCheck);
     if (s.roomMuted !== previous.roomMuted) {
       syncRoomFlags();
