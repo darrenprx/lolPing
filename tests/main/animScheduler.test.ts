@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ANIM_RETRY_MS, AnimScheduler, type Job } from '../../src/main/animScheduler';
+import { ANIM_RETRY_MS, ANIM_UNREACHABLE_MS, AnimScheduler, type Job } from '../../src/main/animScheduler';
 
 function setup() {
   let t = 1000;
@@ -104,6 +104,45 @@ describe('AnimScheduler', () => {
     s.next(false);
     fin('a', 'a1', 'failed');
     expect(names(s.next(false))).toEqual(['a:a2']);
+  });
+
+  it('holds off every still of a member whose TCP never connected, while others go ahead', () => {
+    const { s, fin, advance } = setup();
+    s.update(peers(['a', ['a1', 'a2']], ['b', ['b1', 'b2']]));
+    expect(names(s.next(false))).toEqual(['a:a1', 'b:b1']);
+    fin('a', 'a1', 'unreachable');
+    fin('b', 'b1', 'bound');
+    expect(names(s.next(false))).toEqual(['b:b2']); // a2 waits with a1
+    fin('b', 'b2', 'bound');
+    advance(ANIM_UNREACHABLE_MS - 1);
+    expect(s.next(false)).toEqual([]);
+    advance(1);
+    expect(names(s.next(false))).toEqual(['a:a1']);
+  });
+
+  it('counts an unreachable member as a failure of that still, so it is given up after three', () => {
+    const { s, fin, advance } = setup();
+    s.update(peers(['a', ['a1']]));
+    for (let i = 0; i < 3; i++) {
+      expect(names(s.next(false))).toEqual(['a:a1']);
+      fin('a', 'a1', 'unreachable');
+      advance(ANIM_UNREACHABLE_MS);
+    }
+    advance(10 * 60_000);
+    expect(s.next(false)).toEqual([]);
+  });
+
+  it('forgets a member back-off on memberGone and on reset', () => {
+    const { s, fin } = setup();
+    s.update(peers(['a', ['a1', 'a2']]));
+    s.next(false);
+    fin('a', 'a1', 'unreachable');
+    s.memberGone('a');
+    expect(names(s.next(false))).toEqual(['a:a1']);
+    fin('a', 'a1', 'unreachable');
+    s.reset();
+    s.update(peers(['a', ['a1', 'a2']]));
+    expect(names(s.next(false))).toEqual(['a:a1']);
   });
 
   it('never asks again after none or bound', () => {

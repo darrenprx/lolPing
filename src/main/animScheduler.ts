@@ -2,11 +2,16 @@
 
 export const ANIM_IN_FLIGHT_MAX = 2;
 export const ANIM_RETRY_MS = [10_000, 60_000] as const;
+/** After a member's TCP never connected, nothing is asked of them for this long, whichever still is next. */
+export const ANIM_UNREACHABLE_MS = 60_000;
 
 /** `id` ties a result to the exact fetch that started it; `done` ignores any other. */
 export type Job = { readonly peer: string; readonly hash: string; readonly id: number };
-/** 'cancelled' is the coordinator's own abort: the job goes back in line with no retry counted. */
-export type Outcome = 'bound' | 'none' | 'failed' | 'cancelled';
+/**
+ * 'cancelled' is the coordinator's own abort: the job goes back in line with no retry counted. 'unreachable' (no
+ * connection made) counts like 'failed' and also holds off the whole member.
+ */
+export type Outcome = 'bound' | 'none' | 'failed' | 'unreachable' | 'cancelled';
 
 type Member = { peer: string; em: readonly string[] };
 
@@ -21,6 +26,8 @@ export class AnimScheduler {
   private readonly finalKeys = new Set<string>();
   private readonly failures = new Map<string, number>();
   private readonly retryAt = new Map<string, number>();
+  /** Per member: no fetch to them starts before this time. */
+  private readonly memberWait = new Map<string, number>();
   private readonly wanted = new Set<string>();
   private readonly recency = new Map<string, { at: number; seq: number }>();
   private seq = 0;
@@ -49,8 +56,8 @@ export class AnimScheduler {
     const started: Job[] = [];
     for (const m of this.ordered()) {
       if (this.inFlight.size >= ANIM_IN_FLIGHT_MAX) break;
-      if (this.memberBusy(m.peer)) continue;
       const t = this.now();
+      if (this.memberBusy(m.peer) || t < (this.memberWait.get(m.peer) ?? 0)) continue;
       const hash = m.em.find((h) => this.fetchable(m.peer, h, t, cacheFull));
       if (hash === undefined) continue;
       const job = { peer: m.peer, hash, id: this.nextId++ };
@@ -74,7 +81,7 @@ export class AnimScheduler {
       this.retryAt.delete(key);
     } else if (outcome === 'none') {
       this.finalKeys.add(key);
-    } else if (outcome === 'failed') {
+    } else if (outcome === 'failed' || outcome === 'unreachable') {
       const count = (this.failures.get(key) ?? 0) + 1;
       this.failures.set(key, count);
       if (count > ANIM_RETRY_MS.length) {
@@ -84,6 +91,8 @@ export class AnimScheduler {
         this.retryAt.set(key, this.now() + ANIM_RETRY_MS[count - 1]);
       }
     }
+    // Every still of theirs would wait out the same connect: back off the member, not just this still.
+    if (outcome === 'unreachable') this.memberWait.set(job.peer, this.now() + ANIM_UNREACHABLE_MS);
   }
 
   bound(peer: string, hash: string): boolean {
@@ -105,6 +114,7 @@ export class AnimScheduler {
       for (const k of map.keys()) if (k.startsWith(prefix)) map.delete(k);
     }
     this.recency.delete(peer);
+    this.memberWait.delete(peer);
     for (const e of this.inFlight.values()) if (e.job.peer === peer) e.orphan = true;
   }
 
@@ -117,6 +127,7 @@ export class AnimScheduler {
     this.retryAt.clear();
     this.wanted.clear();
     this.recency.clear();
+    this.memberWait.clear();
   }
 
   /** Most recent placer first (call order breaks same-time ties), then the rest in update order. */

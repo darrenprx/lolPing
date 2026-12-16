@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AnimCache } from '../../src/main/animCache';
 import type { FetchOptions, FetchResult } from '../../src/main/animClient';
-import { ANIM_RETRY_MS } from '../../src/main/animScheduler';
+import { ANIM_RETRY_MS, ANIM_UNREACHABLE_MS } from '../../src/main/animScheduler';
 import { ANIM_DISK_BACKOFF_MS, ANIM_TICK_MS, AnimSync } from '../../src/main/animSync';
 import type { AnimPeer } from '../../src/main/roomManager';
 import { ANIM_MAX_BYTES, customAnimUrl, originalAnimUrl } from '../../src/shared/emotes';
@@ -422,6 +422,25 @@ describe('AnimSync', () => {
     expect(sync.originalUrl(P1, H(1))).toBe(originalAnimUrl(A(1)));
     sync.tick();
     expect(calls).toHaveLength(2); // the slot was freed: the member's next hash starts
+  });
+
+  it('holds off a member whose TCP never connected and keeps fetching from the others', async () => {
+    peers = [peer(P1, [H(1), H(2)]), peer(P2, [H(3), H(4)])];
+    sync.tick();
+    expect(calls.map((c) => c.o.req.h)).toEqual([H(1), H(3)]);
+    calls[0].resolve({ kind: 'unreachable' });
+    calls[1].resolve({ kind: 'none' });
+    await flush();
+    sync.tick();
+    expect(calls.map((c) => c.o.req.h)).toEqual([H(1), H(3), H(4)]); // nothing more of P1's
+    calls[2].resolve({ kind: 'none' });
+    await flush();
+    clock += ANIM_UNREACHABLE_MS - 1;
+    sync.tick();
+    expect(calls).toHaveLength(3);
+    clock += 1;
+    sync.tick();
+    expect(calls.map((c) => c.o.req.h)).toEqual([H(1), H(3), H(4), H(1)]);
   });
 
   it('asks no more for a still its owner has no original for', async () => {

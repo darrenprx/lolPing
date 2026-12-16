@@ -168,7 +168,7 @@ export class AnimSync extends EventEmitter {
   private async settle(run: Running, fetching: ReturnType<typeof fetchOriginal>): Promise<Binding | null> {
     const result = await fetching;
     if (!this.current(run)) return null;
-    if (result.kind === 'none' || result.kind === 'failed') {
+    if (result.kind === 'none' || result.kind === 'failed' || result.kind === 'unreachable') {
       this.finish(run, result.kind);
       return null;
     }

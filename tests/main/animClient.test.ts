@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
-import { createServer, type Server, type Socket } from 'node:net';
-import { afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { fetchOriginal, type FetchResult } from '../../src/main/animClient';
+import { createServer, Socket, type Server } from 'node:net';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { CONNECT_TIMEOUT_MS, fetchOriginal, type FetchResult } from '../../src/main/animClient';
 import { AnimServer, type AnimServerDeps } from '../../src/main/animServer';
 import {
   ANIM_DATA_BYTES, encodeFrame, headerSignedBytes, type AnimFmt, type AnimRequest, type UnsignedHeader,
@@ -182,10 +182,31 @@ describe('fetchOriginal', () => {
     expect(await get(cut.port)).toEqual({ kind: 'failed' });
   });
 
-  it('fails without throwing when nothing is listening', async () => {
+  it('reports unreachable without throwing when nothing is listening', async () => {
     const { port } = await fake(() => undefined);
     for (const s of servers.splice(0)) await new Promise((r) => s.close(r));
-    expect(await get(port)).toEqual({ kind: 'failed' });
+    expect(await get(port)).toEqual({ kind: 'unreachable' });
+  });
+
+  it('reports unreachable once a connect is still pending after the connect timeout', async () => {
+    const silent: Socket[] = [];
+    const open = (): Socket => {
+      const sock = new Socket(); // never connects, as when a firewall drops the handshake
+      silent.push(sock);
+      return sock;
+    };
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      let result: FetchResult | null = null;
+      void get(0, { open, timeoutMs: undefined }).then((r) => { result = r; });
+      await vi.advanceTimersByTimeAsync(CONNECT_TIMEOUT_MS - 1);
+      expect(result).toBeNull();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(result).toEqual({ kind: 'unreachable' });
+      expect(silent[0].destroyed).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('fails when the owner stalls past the time limit', async () => {

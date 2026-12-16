@@ -1,5 +1,5 @@
 import { webcrypto, type KeyObject } from 'node:crypto';
-import { connect } from 'node:net';
+import { connect, type Socket } from 'node:net';
 import {
   ANIM_DATA_BYTES, encodeFrame, FrameReader, headerSignedBytes, parseAnimHeader, type AnimFmt, type AnimHeader,
   type AnimRequest,
@@ -12,6 +12,8 @@ export type FetchResult =
   | { kind: 'none' }
   | { kind: 'have'; a: string }
   | { kind: 'got'; a: string; fmt: AnimFmt; bytes: Uint8Array }
+  /** No connection was made: the connect timed out or was refused. */
+  | { kind: 'unreachable' }
   | { kind: 'failed' };
 
 export interface FetchOptions {
@@ -27,9 +29,15 @@ export interface FetchOptions {
   signal: AbortSignal;
   /** The whole fetch, connect to last byte. Default 60 s. */
   timeoutMs?: number;
+  /** The connect alone. Default CONNECT_TIMEOUT_MS. */
+  connectTimeoutMs?: number;
+  /** Opens the socket; tests pass one that never connects. */
+  open?: (to: { host: string; port: number }) => Socket;
 }
 
 export const FETCH_TIMEOUT_MS = 60_000;
+/** A LAN connect takes milliseconds: one still pending after this is dropped, e.g. by a firewall that only lets UDP in. */
+export const CONNECT_TIMEOUT_MS = 5_000;
 
 /**
  * Fetches one original from a room member over one connection and verifies it. The owner may be hostile, so nothing is
@@ -39,9 +47,10 @@ export const FETCH_TIMEOUT_MS = 60_000;
 export function fetchOriginal(o: FetchOptions): Promise<FetchResult> {
   return new Promise((resolve) => {
     if (o.signal.aborted) return resolve({ kind: 'failed' });
-    const sock = connect({ host: o.host, port: o.port });
+    const sock = (o.open ?? connect)({ host: o.host, port: o.port });
     const reader = new FrameReader();
     let settled = false;
+    let connected = false;
     let header: Extract<AnimHeader, { size: number }> | null = null;
     let buf: Buffer | null = null;
     let got = 0;
@@ -54,13 +63,16 @@ export function fetchOriginal(o: FetchOptions): Promise<FetchResult> {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      clearTimeout(connectTimer);
       o.signal.removeEventListener('abort', onAbort);
       sock.destroy(); // frees the server's slot at once
       resolve(result);
     };
     const fail = (): void => settle({ kind: 'failed' });
     const onAbort = (): void => fail();
+    const unreachable = (): void => settle({ kind: 'unreachable' });
     const timer = setTimeout(fail, o.timeoutMs ?? FETCH_TIMEOUT_MS);
+    const connectTimer = setTimeout(unreachable, o.connectTimeoutMs ?? CONNECT_TIMEOUT_MS);
     o.signal.addEventListener('abort', onAbort, { once: true });
 
     const verifyAll = async (h: Extract<AnimHeader, { size: number }>, bytes: Buffer): Promise<void> => {
@@ -119,11 +131,18 @@ export function fetchOriginal(o: FetchOptions): Promise<FetchResult> {
       }
     };
 
-    const lost = (): void => (complete ? undefined : fail()); // a no-op once settled
+    // A no-op once settled; an error before the connect means nothing was reached at all.
+    const lost = (): void => {
+      if (complete) return;
+      if (connected) fail();
+      else unreachable();
+    };
     sock.on('error', lost);
     sock.on('close', lost);
     sock.on('data', onData);
     sock.once('connect', () => {
+      connected = true;
+      clearTimeout(connectTimer);
       sock.write(encodeFrame(sealFrame(o.key, Buffer.from(JSON.stringify(o.req)))));
     });
   });
