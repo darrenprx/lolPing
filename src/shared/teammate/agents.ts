@@ -207,6 +207,33 @@ function opencodeParse(line: string): AgentParsed {
   return o ? parsed(text(o.sessionID)) : {};
 }
 
+/** Copilot CLI's JSON output ends with a result line that names the session. */
+function copilotParse(line: string): AgentParsed {
+  const o = jsonLine(line);
+  return o && o.type === 'result' ? parsed(text(o.sessionId)) : {};
+}
+
+/** Auggie's JSON output starts with the session header. */
+function auggieParse(line: string): AgentParsed {
+  const o = jsonLine(line);
+  return o && o.type === 'session' ? parsed(text(o.id)) : {};
+}
+
+// Goose prints its banner in every output format, new or resumed: "   \____)    20261216_4 · C:\work".
+const GOOSE_BANNER = /^\s*\\____\)\s+(\d{8}_\d+)(?:\s|$)/;
+
+function gooseParse(line: string): AgentParsed {
+  const m = GOOSE_BANNER.exec(line);
+  return m ? { session: m[1] } : {};
+}
+
+function droidParse(line: string): AgentParsed {
+  const o = jsonLine(line);
+  if (!o) return {};
+  return parsed(text(o.session_id), o.type === 'error' ? text(o.message) ?? 'error' : undefined);
+}
+
+
 const STREAM_JSON = ['--output-format', 'stream-json'];
 
 export const AGENT_PRESETS: Readonly<Record<AgentPresetId, AgentPreset>> = {
@@ -268,14 +295,15 @@ export const AGENT_PRESETS: Readonly<Record<AgentPresetId, AgentPreset>> = {
   copilot: {
     id: 'copilot', name: 'Copilot CLI', bin: 'copilot', checked: false, consent: false, mcp: 'run', approvals: 'own',
     args: (s) => [
-      '-p', s.prompt, '--additional-mcp-config', `@${s.mcpConfigPath}`, '--allow-tool', 'lolping',
-      ...withResume(s, ['--resume']),
+      '-p', s.prompt, '--additional-mcp-config', `@${s.mcpConfigPath}`, '--allow-tool', 'lolping', '--output-format', 'json',
+      // --resume takes an optional value, so the id goes in the same word.
+      ...(s.resume === null ? [] : [`--resume=${s.resume}`]),
     ],
     // Copilot CLI wants an explicit tool list on each server.
     configFile: (s) => stdioConfig(s, { tools: ['*'] }),
     env: noEnv,
-    parse: noParse,
-    openArgs: (id) => ['--resume', id],
+    parse: copilotParse,
+    openArgs: (id) => [`--resume=${id}`],
   },
   cursor: {
     id: 'cursor', name: 'Cursor CLI', bin: 'cursor-agent', checked: false, consent: false, mcp: 'user',
@@ -301,16 +329,20 @@ export const AGENT_PRESETS: Readonly<Record<AgentPresetId, AgentPreset>> = {
     args: (s) => ['--print', '-c', s.prompt, '--mcp-config-file', s.mcpConfigPath, ...withResume(s, ['-r'])],
     configFile: (s) => stdioConfig(s),
     env: noEnv,
+    // These are the retired kimi-cli's flags; Kimi Code 2.x takes others, so no run of either was seen to parse.
     parse: noParse,
     openArgs: (id) => ['-r', id],
   },
   auggie: {
     id: 'auggie', name: 'Auggie', bin: 'auggie', checked: false, consent: false, mcp: 'run', approvals: 'own',
-    args: (s) => ['--print', '--quiet', s.prompt, '--mcp-config', s.mcpConfigPath],
+    // Auggie 1.x has no --quiet; its JSON output starts with the session header.
+    args: (s) => [
+      '--print', '--mode', 'json', s.prompt, '--mcp-config', s.mcpConfigPath, ...withResume(s, ['--session']),
+    ],
     configFile: (s) => stdioConfig(s),
     env: noEnv,
-    parse: noParse,
-    openArgs: () => [],
+    parse: auggieParse,
+    openArgs: (id) => ['--session', id],
   },
   goose: {
     id: 'goose', name: 'Goose', bin: 'goose', checked: false, consent: false, mcp: 'run', approvals: 'own',
@@ -325,7 +357,7 @@ export const AGENT_PRESETS: Readonly<Record<AgentPresetId, AgentPreset>> = {
     ],
     configFile: noConfig,
     env: noEnv,
-    parse: noParse,
+    parse: gooseParse,
     openArgs: (id) => ['session', '-r', '--session-id', id],
   },
   droid: {
@@ -334,15 +366,16 @@ export const AGENT_PRESETS: Readonly<Record<AgentPresetId, AgentPreset>> = {
     args: (s) => ['exec', '-o', 'stream-json', ...withResume(s, ['-s']), s.prompt],
     configFile: noConfig,
     env: noEnv,
-    parse: sessionIdLine,
+    parse: droidParse,
     openArgs: (id) => ['--resume', id],
   },
   qoder: {
     id: 'qoder', name: 'Qoder CLI', bin: 'qodercli', checked: false, consent: false, mcp: 'user', approvals: 'own',
-    args: (s) => ['-p', s.prompt, ...STREAM_JSON],
+    // Qoder CLI writes Claude Code's stream-json shape; --resume takes an optional value.
+    args: (s) => ['-p', s.prompt, ...STREAM_JSON, ...(s.resume === null ? [] : [`--resume=${s.resume}`])],
     configFile: noConfig,
     env: noEnv,
-    parse: noParse,
+    parse: claudeParse,
     openArgs: (id) => ['--resume', id],
   },
   kiro: {
@@ -351,6 +384,7 @@ export const AGENT_PRESETS: Readonly<Record<AgentPresetId, AgentPreset>> = {
     args: (s) => ['chat', '--no-interactive', ...withResume(s, ['--resume-id']), s.prompt],
     configFile: noConfig,
     env: noEnv,
+    // Kiro CLI's headless chat prints no session id.
     parse: noParse,
     openArgs: (id) => ['chat', '--resume-id', id],
   },

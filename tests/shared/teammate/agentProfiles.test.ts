@@ -109,11 +109,11 @@ describe('resumeArgs', () => {
   it('continues a session with the preset\'s own flags', () => {
     expect(resumeArgs(profile('claude'), 'sess-1')).toEqual(['--resume', 'sess-1']);
     expect(resumeArgs(profile('dsh'), 'sess-1')).toEqual(['tui', '--resume', 'sess-1']);
+    expect(resumeArgs(profile('auggie'), 'sess-1')).toEqual(['--session', 'sess-1']);
   });
 
-  it('has nothing to open for a custom command or an agent that can\'t resume', () => {
+  it('has nothing to open for a custom command', () => {
     expect(resumeArgs(profile('custom'), 'sess-1')).toBeNull();
-    expect(resumeArgs(profile('auggie'), 'sess-1')).toBeNull();
   });
 
   it('refuses a session id that would read as a flag', () => {
@@ -135,9 +135,9 @@ describe('resumableProfile', () => {
     expect(resumableProfile([builtin, claude], 'c1')).toBe(claude);
   });
 
-  it('is null when the profile is gone, is not an agent, is custom or cannot resume', () => {
-    const profiles = [builtin, agent('c2', 'custom'), agent('a1', 'auggie')];
-    for (const id of ['missing', 'b1', 'c2', 'a1']) expect(resumableProfile(profiles, id)).toBeNull();
+  it('is null when the profile is gone, is not an agent, or is custom', () => {
+    const profiles = [builtin, agent('c2', 'custom')];
+    for (const id of ['missing', 'b1', 'c2']) expect(resumableProfile(profiles, id)).toBeNull();
   });
 });
 

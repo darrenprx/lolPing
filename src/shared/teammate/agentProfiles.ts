@@ -59,15 +59,14 @@ export function agentNotes(preset: AgentPresetId | 'custom'): AgentNote[] {
   return notes;
 }
 
-/** argv that continues `session` in a terminal; null for a custom command and for an agent that can't resume. */
+/** argv that continues `session` in a terminal; null for a custom command and for an id that reads as a flag. */
 export function resumeArgs(p: AgentProfile, session: string): string[] | null {
   // A session id comes from the agent's own output; one that reads as a flag would be taken as one.
   if (p.preset === 'custom' || session.startsWith('-')) return null;
-  const args = AGENT_PRESETS[p.preset].openArgs(session);
-  return args.length === 0 ? null : args;
+  return AGENT_PRESETS[p.preset].openArgs(session);
 }
 
-/** The agent profile that can continue a thread's session; null when it is gone, custom or can't resume. */
+/** The agent profile that can continue a thread's session; null when it is gone, not an agent, or custom. */
 export function resumableProfile(profiles: readonly Profile[], profileId: string): AgentProfile | null {
   const p = profiles.find((x) => x.id === profileId);
   return p !== undefined && p.kind === 'agent' && resumeArgs(p, 'x') !== null ? p : null;
