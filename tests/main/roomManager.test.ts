@@ -1240,6 +1240,27 @@ describe('animated originals', () => {
     expect(room.animPeers()).toEqual([]);
   });
 
+  it('leaves a muted member out of animPeers and membersAt until unmuted', async () => {
+    await joinActive();
+    const sam = new SignedRemote(7, 'lan:10.0.0.7:47474', lan);
+    sam.presence({ an: 1 });
+    room.muteMember(sam.peer, true);
+    expect(room.animPeers()).toEqual([]);
+    expect(room.membersAt('10.0.0.7')).toEqual([]);
+    room.muteMember(sam.peer, false);
+    expect(room.animPeers().map((p) => p.peer)).toEqual([sam.peer]);
+    expect(room.membersAt('10.0.0.7')).toEqual([sam.peer]);
+  });
+
+  it('leaves a member who needs an update out of animPeers and membersAt', async () => {
+    await joinActive();
+    const sam = new SignedRemote(7, 'lan:10.0.0.7:47474', lan);
+    sam.presence({ an: 1, proto: 2 });
+    expect(room.state().members[1].needsUpdate).toBe(true);
+    expect(room.animPeers()).toEqual([]);
+    expect(room.membersAt('10.0.0.7')).toEqual([]);
+  });
+
   it('lists nobody before joining and after leaving', async () => {
     expect(room.animPeers()).toEqual([]);
     await joinActive();

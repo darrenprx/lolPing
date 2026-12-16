@@ -308,21 +308,24 @@ export class RoomManager extends EventEmitter {
     return signBody(this.identity, bytes);
   }
 
-  /** Members that serve animated originals, are reached over the LAN right now, and have proved a key. Empty outside a room. */
+  /**
+   * Members that serve animated originals, are reached over the LAN right now, and have proved a key. Empty outside a room.
+   * Muted and outdated members are left out, as they are for stills.
+   */
   animPeers(): AnimPeer[] {
     if (this.phase === 'idle') return [];
     const out: AnimPeer[] = [];
     for (const m of this.members.values()) {
-      const ip = this.lanIp(m);
+      const ip = this.animIp(m);
       if (m.an && m.pk && ip) out.push({ peer: m.peer, em: m.em, ip, pk: m.pk });
     }
     return out;
   }
 
-  /** Peer ids of the members whose current route is the LAN address `ip`. */
+  /** Peer ids of the members whose current route is the LAN address `ip`, leaving out muted and outdated ones. */
   membersAt(ip: string): string[] {
     if (this.phase === 'idle') return [];
-    return [...this.members.values()].filter((m) => this.lanIp(m) === ip).map((m) => m.peer);
+    return [...this.members.values()].filter((m) => this.animIp(m) === ip).map((m) => m.peer);
   }
 
   /** The key that seals animated-original frames while we are in a room, else null. */
@@ -333,6 +336,11 @@ export class RoomManager extends EventEmitter {
   /** The key a member's signed presence proved, or null (not in the room, or on 0.5.1 or older). */
   memberKey(peer: string): KeyObject | null {
     return this.members.get(peer)?.pk ?? null;
+  }
+
+  /** The member's LAN IP when originals may move between us: stills refuse wants from muted and outdated members too. */
+  private animIp(m: Member): string | null {
+    return m.muted || m.needsUpdate ? null : this.lanIp(m);
   }
 
   /** The IP a member is reached at over the LAN right now, or null when relays, a stale path or nothing reaches them. */
