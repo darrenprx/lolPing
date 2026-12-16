@@ -2,7 +2,8 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { createInterface } from 'node:readline';
 import {
-  HELPER_EXIT_NO_ACCESS, parseHelperLine, serializeCommand, type HelperCommand, type HelperEvent, type HelperStatus,
+  HELPER_EXIT_NO_ACCESS, helperVersionMismatch, parseHelperLine, serializeCommand, type HelperCommand, type HelperEvent,
+  type HelperStatus,
 } from '../shared/protocol';
 import { RestartPolicy } from './restartPolicy';
 
@@ -134,6 +135,9 @@ export class InputBridge extends EventEmitter {
     }
     if (this.questions.length > 0) this.questions = this.questions.filter((q) => !q(ev));
     if (ev.type === 'ready') {
+      // A stale helper still runs: input keeps passing through, and the log says how to fix it.
+      const mismatch = helperVersionMismatch(ev.version);
+      if (mismatch) this.emit('log', mismatch);
       this.setStatus('running');
       if (this.lastConfig) this.write(this.lastConfig);
     }

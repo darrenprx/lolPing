@@ -15,6 +15,15 @@ export type WheelKind = 'ping' | 'emote' | 'ask';
 export const HELPER_VERSION = 8;
 
 /**
+ * The log line for a helper whose `ready` version differs from this build's, or null when they match. Packages ship
+ * both together, so this only happens in a dev tree whose helper wasn't rebuilt.
+ */
+export function helperVersionMismatch(reported: number, expected = HELPER_VERSION): string | null {
+  if (reported === expected) return null;
+  return `hook helper reports version ${reported}, this build expects ${expected}: run \`npm run build:helper\``;
+}
+
+/**
  * Messages the hook helper writes to stdout, one JSON object per line.
  * Coordinates are physical pixels on Windows/Linux and global points (Electron DIPs) on macOS.
  */

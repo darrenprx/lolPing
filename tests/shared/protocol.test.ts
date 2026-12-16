@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { configCommand, parseHelperLine, serializeCommand } from '../../src/shared/protocol';
+import {
+  HELPER_VERSION, configCommand, helperVersionMismatch, parseHelperLine, serializeCommand,
+} from '../../src/shared/protocol';
 import { DEFAULT_FEATURES } from '../../src/shared/features';
 import { DEFAULT_SETTINGS, type Settings } from '../../src/shared/settings';
 import type { AskTrigger } from '../../src/shared/teammate/settings';
@@ -194,5 +196,23 @@ describe('commands', () => {
     const line = serializeCommand({ type: 'suspend', on: true });
     expect(line).toBe('{"type":"suspend","on":true}\n');
     expect(line.indexOf('\n')).toBe(line.length - 1);
+  });
+});
+
+describe('helperVersionMismatch', () => {
+  it('says nothing when the helper reports the version this build expects', () => {
+    expect(helperVersionMismatch(HELPER_VERSION)).toBeNull();
+    expect(helperVersionMismatch(3, 3)).toBeNull();
+  });
+
+  it('names both versions and the rebuild command for an older helper', () => {
+    const line = helperVersionMismatch(7, 8);
+    expect(line).toContain('7');
+    expect(line).toContain('8');
+    expect(line).toContain('npm run build:helper');
+  });
+
+  it('flags a helper newer than the app too', () => {
+    expect(helperVersionMismatch(9, 8)).toContain('npm run build:helper');
   });
 });
