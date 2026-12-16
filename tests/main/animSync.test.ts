@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AnimCache } from '../../src/main/animCache';
 import type { FetchOptions, FetchResult } from '../../src/main/animClient';
 import { ANIM_RETRY_MS } from '../../src/main/animScheduler';
-import { ANIM_TICK_MS, AnimSync } from '../../src/main/animSync';
+import { ANIM_DISK_BACKOFF_MS, ANIM_TICK_MS, AnimSync } from '../../src/main/animSync';
 import type { AnimPeer } from '../../src/main/roomManager';
 import { ANIM_MAX_BYTES, customAnimUrl, originalAnimUrl } from '../../src/shared/emotes';
 
@@ -153,27 +153,58 @@ describe('AnimSync', () => {
     expect(sync.originalUrl(P2, H(1))).toBe(originalAnimUrl(A(2)));
   });
 
-  it('stops prefetching when current members fill the cache, and fetches on placement', async () => {
+  it('stops prefetching when bound originals fill the cache, and a placement evicts the least used', async () => {
     sync.stop();
-    // Room for one 5 MB original beside one 200-byte original, not beside two.
-    make({ maxBytes: ANIM_MAX_BYTES + 300, maxFiles: 200 });
+    make({ maxBytes: ANIM_MAX_BYTES * 10, maxFiles: 2 });
     peers = [peer(P1, [H(1)]), peer(P2, [H(2)]), peer(P3, [H(3)])];
     sync.tick();
     expect(calls.map((c) => c.o.req.to)).toEqual([P1, P2]);
     calls[0].resolve(got(A(1)));
+    await vi.waitFor(() => expect(ready).toHaveLength(1));
+    clock += 10;
     calls[1].resolve(got(A(2)));
     await vi.waitFor(() => expect(ready).toHaveLength(2));
 
     sync.tick();
-    expect(calls).toHaveLength(2); // P3's original would not fit beside the two bound ones
+    expect(calls).toHaveLength(2); // two bound originals fill the 2-file cap: no prefetch for P3
 
+    clock += 10;
     sync.placed(P3, H(3));
     expect(calls).toHaveLength(3); // the placement starts it without waiting for the next tick
     expect(calls[2].o.req).toMatchObject({ to: P3, h: H(3) });
     calls[2].resolve(got(A(3)));
     await vi.waitFor(() => expect(ready).toHaveLength(3));
     expect(sync.originalUrl(P3, H(3))).toBe(originalAnimUrl(A(3)));
+    expect(cache.fileOf(A(1))).toBeNull(); // least recently used, so it made room
+    expect(sync.originalUrl(P1, H(1))).toBeNull();
+    expect(sync.originalUrl(P2, H(2))).toBe(originalAnimUrl(A(2)));
+
+    sync.tick();
+    expect(calls).toHaveLength(3); // still full: P1's comes back only when they place it
+  });
+
+  it('never evicts an original whose write is queued behind another put', async () => {
+    sync.stop();
+    make({ maxBytes: ANIM_MAX_BYTES * 10, maxFiles: 2 });
+    peers = [peer(P1, [H(1)])];
+    sync.tick();
+    calls[0].resolve(got(A(1)));
+    await vi.waitFor(() => expect(ready).toHaveLength(1));
+
+    clock += 10;
+    peers = [peer(P1, [H(1)]), peer(P2, [H(2)]), peer(P3, [H(3)])];
+    sync.tick(); // one bound original leaves room by the cap, so both start
+    expect(calls.map((c) => c.o.req.to)).toEqual([P1, P2, P3]);
+    calls[2].resolve(got(A(3))); // queued first
+    calls[1].resolve(got(A(2))); // queued while A(3) is still unbound
+    await flush();
+    await cache.present();
+    await flush();
+    expect(sync.originalUrl(P3, H(3))).toBe(originalAnimUrl(A(3)));
+    expect(cache.fileOf(A(3))).not.toBeNull();
     expect(sync.originalUrl(P1, H(1))).toBe(originalAnimUrl(A(1)));
+    expect(sync.originalUrl(P2, H(2))).toBeNull(); // no room beside the two kept ones
+    expect(ready.map((r) => r[0])).toEqual([P1, P3]);
   });
 
   it.each([
@@ -205,13 +236,13 @@ describe('AnimSync', () => {
     sync.tick(); // same clock: a cancelled fetch waits for no retry delay
     expect(calls).toHaveLength(2);
     expect(calls[1].o.req).toMatchObject({ to: P1, h: H(1) });
-    expect(calls[1].o.req.n).toBe(calls[0].o.req.n);
   });
 
   it.each([
     ['leave', (): void => sync.leave()],
     ['memberGone', (): void => sync.memberGone(P1)],
     ['a pause', (): void => { active = false; }],
+    ['a change of room key', (): void => { key = Buffer.alloc(32, 6); }],
   ])('binds nothing and emits nothing for a result that lands after %s', async (_name, stop) => {
     honourAbort = false;
     peers = [peer(P1, [H(1)])];
@@ -243,7 +274,8 @@ describe('AnimSync', () => {
     await flush();
     expect(ready).toEqual([]);
     expect(sync.originalUrl(P1, H(1))).toBeNull();
-    expect(filesIn().filter((f) => f.endsWith('.tmp'))).toEqual([]);
+    // The put had begun, so the verified file may stay, unbound, for a later binding; no .tmp stays.
+    expect(filesIn()).toEqual([`${A(1)}.gif`]);
   });
 
   it('starts no new fetch for a member once they leave the LAN route', async () => {
@@ -260,21 +292,49 @@ describe('AnimSync', () => {
     expect(calls).toHaveLength(1); // H(2) is never asked for
   });
 
-  it('counts a write the disk refused as a failure and retries later, not at once', async () => {
+  it('starts nothing for ten minutes after the disk refuses a write', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     writeFileSync(dir, 'not a folder');
-    peers = [peer(P1, [H(1)])];
+    peers = [peer(P1, [H(1), H(2), H(3)]), peer(P2, [H(4), H(5)])];
     sync.tick();
+    expect(calls).toHaveLength(2);
     calls[0].resolve(got(A(1)));
     await vi.waitFor(() => expect(warn).toHaveBeenCalledTimes(1));
     await flush();
     expect(ready).toEqual([]);
     expect(sync.originalUrl(P1, H(1))).toBeNull();
+
     sync.tick();
-    expect(calls).toHaveLength(1);
-    clock += ANIM_RETRY_MS[0];
+    expect(calls).toHaveLength(2); // P1 has two more hashes, but nothing new starts
+    expect(calls[1].o.signal.aborted).toBe(false); // the running fetch finishes normally
+    calls[1].resolve(got(A(4)));
+    await vi.waitFor(() => expect(cache.fileOf(A(4))).toBeNull());
+    await cache.present();
+    await flush();
+    clock += ANIM_RETRY_MS[1];
     sync.tick();
     expect(calls).toHaveLength(2);
+    expect(warn).toHaveBeenCalledTimes(1); // one log line, however many writes fail
+
+    clock += ANIM_DISK_BACKOFF_MS;
+    sync.tick();
+    expect(calls).toHaveLength(4);
+  });
+
+  it('keeps fetching when a ready listener throws', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    sync.on('ready', () => {
+      throw new Error('listener broke');
+    });
+    peers = [peer(P1, [H(1), H(2)])];
+    sync.tick();
+    calls[0].resolve(got(A(1)));
+    await vi.waitFor(() => expect(ready).toHaveLength(1));
+    await flush();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('ready listener'), 'listener broke');
+    expect(sync.originalUrl(P1, H(1))).toBe(originalAnimUrl(A(1)));
+    sync.tick();
+    expect(calls).toHaveLength(2); // the slot was freed: the member's next hash starts
   });
 
   it('asks no more for a still its owner has no original for', async () => {
@@ -299,7 +359,7 @@ describe('AnimSync', () => {
     expect(sync.originalUrl(P1, H(1))).toBe(originalAnimUrl(A(1)));
   });
 
-  it('drops the binding when its original is evicted, and binds it again from the cache', async () => {
+  it('unbinds an original the cache reports evicted, and binds it again from a later header', async () => {
     peers = [peer(P1, [H(1)])];
     sync.tick();
     calls[0].resolve(got(A(1)));

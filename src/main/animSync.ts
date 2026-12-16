@@ -6,6 +6,8 @@ import { AnimScheduler, type Job, type Outcome } from './animScheduler';
 import type { AnimPeer } from './roomManager';
 
 export const ANIM_TICK_MS = 2000;
+/** After the cache refuses a write, no new fetch starts for this long: a full or locked disk gets no retry storm. */
+export const ANIM_DISK_BACKOFF_MS = 10 * 60_000;
 
 export interface AnimSyncDeps {
   now(): number;
@@ -27,6 +29,10 @@ export interface AnimSyncDeps {
 interface Running {
   job: Job;
   ctrl: AbortController;
+  /** The room key the fetch started with: a result sealed for another room binds nothing. */
+  key: Buffer;
+  /** Handed out while bound originals filled the cache, so a placement asked for it: it may evict them. */
+  underPressure: boolean;
 }
 
 interface Binding {
@@ -47,6 +53,9 @@ export class AnimSync extends EventEmitter {
   private readonly scheduler: AnimScheduler;
   private readonly running = new Map<number, Running>();
   private readonly bindings = new Map<string, Binding>();
+  /** Originals whose put is queued or writing, by count: an earlier put must not evict them before they bind. */
+  private readonly pending = new Map<string, number>();
+  private diskBackoffUntil = 0;
   private readonly timer: NodeJS.Timeout;
 
   constructor(private readonly deps: AnimSyncDeps) {
@@ -66,11 +75,12 @@ export class AnimSync extends EventEmitter {
       }
       const peers = this.deps.peers();
       this.scheduler.update(peers);
+      if (this.deps.now() < this.diskBackoffUntil) return;
       const byId = new Map(peers.map((p) => [p.peer, p]));
       const cacheFull = !this.deps.cache.roomFor(ANIM_MAX_BYTES, this.keepSet());
       for (const job of this.scheduler.next(cacheFull)) {
         const p = byId.get(job.peer);
-        if (p) this.start(job, p, key);
+        if (p) this.start(job, p, key, cacheFull);
         else this.scheduler.done(job, 'cancelled');
       }
     } catch (err) {
@@ -119,8 +129,8 @@ export class AnimSync extends EventEmitter {
     clearInterval(this.timer);
   }
 
-  private start(job: Job, p: AnimPeer, key: Buffer): void {
-    const run: Running = { job, ctrl: new AbortController() };
+  private start(job: Job, p: AnimPeer, key: Buffer, underPressure: boolean): void {
+    const run: Running = { job, ctrl: new AbortController(), key, underPressure };
     this.running.set(job.id, run);
     try {
       const req = {
@@ -135,37 +145,62 @@ export class AnimSync extends EventEmitter {
       const fetching = this.deps.fetch({
         host: p.ip, port: this.deps.port, key, req, owner: p.pk, have, signal: run.ctrl.signal,
       });
-      void this.settle(run, fetching).catch((err: unknown) => {
-        console.warn('[emotes] animated original fetch failed:', (err as Error).message);
-        this.finish(run, 'failed');
-      });
+      this.settle(run, fetching).then(
+        (binding) => {
+          if (binding) this.announce(binding);
+        },
+        (err: unknown) => {
+          console.warn('[emotes] animated original fetch failed:', (err as Error).message);
+          this.finish(run, 'failed');
+        },
+      );
     } catch (err) {
       console.warn('[emotes] animated original fetch failed:', (err as Error).message);
       this.finish(run, 'failed');
     }
   }
 
-  private async settle(run: Running, fetching: ReturnType<typeof fetchOriginal>): Promise<void> {
+  /** Runs one fetch to its end; returns the binding it made, if any. */
+  private async settle(run: Running, fetching: ReturnType<typeof fetchOriginal>): Promise<Binding | null> {
     const result = await fetching;
-    if (!this.current(run)) return;
-    if (result.kind === 'none' || result.kind === 'failed') return this.finish(run, result.kind);
-    if (result.kind === 'got') {
-      const stored = await this.deps.cache.put(result.a, result.fmt, result.bytes, this.keepSet());
-      if (!this.current(run)) return;
-      if (!stored) return this.finish(run, 'failed');
+    if (!this.current(run)) return null;
+    if (result.kind === 'none' || result.kind === 'failed') {
+      this.finish(run, result.kind);
+      return null;
     }
-    this.bind(run, result.a);
+    if (result.kind === 'got') {
+      const { a } = result;
+      const keep = run.underPressure ? new Set(this.pending.keys()) : this.keepSet();
+      keep.delete(a); // its own put may still find no room for it
+      this.pending.set(a, (this.pending.get(a) ?? 0) + 1);
+      let stored: boolean;
+      try {
+        stored = await this.deps.cache.put(a, result.fmt, result.bytes, keep);
+      } finally {
+        const left = (this.pending.get(a) ?? 1) - 1;
+        if (left > 0) this.pending.set(a, left);
+        else this.pending.delete(a);
+      }
+      if (!stored) this.diskBackoffUntil = this.deps.now() + ANIM_DISK_BACKOFF_MS;
+      if (!this.current(run)) return null;
+      if (!stored) {
+        this.finish(run, 'failed');
+        return null;
+      }
+    }
+    return this.bind(run, result.a);
   }
 
-  /** Still ours and still wanted: a result that outlives a leave, memberGone or pause makes no binding. */
+  /** Still ours and still wanted: a result that outlives a leave, memberGone, pause or room change binds nothing. */
   private current(run: Running): boolean {
     if (this.running.get(run.job.id) !== run) return false;
-    if (this.deps.active() && this.deps.key()) return true;
+    const key = this.deps.key();
+    if (this.deps.active() && key && key.equals(run.key)) return true;
     this.cancel(run);
     return false;
   }
 
-  private bind(run: Running, a: string): void {
+  private bind(run: Running, a: string): Binding | null {
     const { peer, hash } = run.job;
     const own = this.deps.own(hash);
     let binding: Binding;
@@ -173,10 +208,23 @@ export class AnimSync extends EventEmitter {
     else if (this.deps.cache.fileOf(a) !== null) {
       this.deps.cache.touch(a);
       binding = { peer, hash, url: originalAnimUrl(a), cached: a };
-    } else return this.finish(run, 'failed'); // evicted between the header and now
+    } else {
+      this.finish(run, 'failed'); // evicted between the header and now
+      return null;
+    }
     this.bindings.set(keyOf(peer, hash), binding);
-    this.finish(run, 'bound'); // before the event, so a throwing listener can't hold the slot
-    this.emit('ready', peer, hash, binding.url);
+    this.finish(run, 'bound');
+    return binding;
+  }
+
+  /** Emitted apart from the fetch, so a throwing listener is neither a failed fetch nor a held slot. */
+  private announce(b: Binding): void {
+    if (this.bindings.get(keyOf(b.peer, b.hash)) !== b || !this.deps.active()) return;
+    try {
+      this.emit('ready', b.peer, b.hash, b.url);
+    } catch (err) {
+      console.warn('[emotes] animated original ready listener failed:', (err as Error).message);
+    }
   }
 
   private cancel(run: Running): void {
@@ -191,9 +239,9 @@ export class AnimSync extends EventEmitter {
     this.scheduler.done(run.job, outcome);
   }
 
-  /** Every cached original bound to a member: prefetch must not evict them. */
+  /** Every cached original bound to a member or still being written: prefetch must not evict them. */
   private keepSet(): Set<string> {
-    const keep = new Set<string>();
+    const keep = new Set<string>(this.pending.keys());
     for (const b of this.bindings.values()) if (b.cached) keep.add(b.cached);
     return keep;
   }
