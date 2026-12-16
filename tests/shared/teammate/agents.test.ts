@@ -196,7 +196,7 @@ describe('agents', () => {
     expect(AGENT_PRESETS.auggie.args(spec())).toEqual(expect.arrayContaining(['--mcp-config', cfg]));
   });
 
-  it('builds each unchecked preset\'s argv, with and without resume', () => {
+  it('builds the argv of each preset but Claude Code and dsh, with and without resume', () => {
     const p = agentPrompt(ASK_DIR);
     const cfg = spec().mcpConfigPath;
     const argv = (id: AgentPresetId, resume: string | null): string[] => AGENT_PRESETS[id].args(spec({ resume }));
@@ -316,8 +316,8 @@ describe('agents', () => {
     );
   });
 
-  it('marks only Claude Code and dsh as checked', () => {
-    expect(AGENT_PRESET_IDS.filter((id) => AGENT_PRESETS[id].checked)).toEqual(['claude', 'dsh']);
+  it('marks only Claude Code, dsh and Codex as checked', () => {
+    expect(AGENT_PRESET_IDS.filter((id) => AGENT_PRESETS[id].checked)).toEqual(['claude', 'dsh', 'codex']);
     expect(AGENT_PRESET_IDS.filter((id) => AGENT_PRESETS[id].consent)).toEqual(['claude']);
     expect(AGENT_PRESET_IDS.filter((id) => AGENT_PRESETS[id].approvals === 'asks')).toEqual(['claude']);
     expect(AGENT_PRESET_IDS.filter((id) => AGENT_PRESETS[id].approvals === 'none')).toEqual(['dsh']);
