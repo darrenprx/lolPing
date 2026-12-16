@@ -169,8 +169,19 @@ describe('agents', () => {
       'mcp_servers.lolping.command': BRIDGE.command,
       'mcp_servers.lolping.args': BRIDGE.args,
       'mcp_servers.lolping.env': BRIDGE.env,
+      'mcp_servers.lolping.default_tools_approval_mode': 'approve',
     });
     expect(AGENT_PRESETS.codex.configFile(spec())).toBeNull();
+  });
+
+  it('pre-approves lolPing\'s tools for Codex, since codex exec rejects every tool call that needs approval', () => {
+    for (const resume of [null, 'x1']) {
+      const codex = AGENT_PRESETS.codex.args(spec({ resume }));
+      const at = codex.indexOf('mcp_servers.lolping.default_tools_approval_mode="approve"');
+      expect(at).toBeGreaterThan(0);
+      expect(codex[at - 1]).toBe('-c');
+      expect(at).toBeLessThan(resume === null ? codex.length - 1 : codex.indexOf('resume'));
+    }
   });
 
   it('points each preset at its generated file the way the agent expects', () => {
@@ -213,7 +224,7 @@ describe('agents', () => {
     const resumed = argv('codex', 'x1');
     expect(resumed.slice(-3)).toEqual(['resume', 'x1', p]);
     expect(resumed.slice(0, 3)).toEqual(['exec', '--json', '--skip-git-repo-check']);
-    expect(resumed.filter((a) => a.startsWith('mcp_servers.lolping.'))).toHaveLength(3);
+    expect(resumed.filter((a) => a.startsWith('mcp_servers.lolping.'))).toHaveLength(4);
   });
 
   it('gives goose the bridge as one quoted command line, led by the bridge\'s environment as NAME=value words', () => {

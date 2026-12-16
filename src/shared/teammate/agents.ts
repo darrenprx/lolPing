@@ -235,11 +235,13 @@ export const AGENT_PRESETS: Readonly<Record<AgentPresetId, AgentPreset>> = {
   codex: {
     id: 'codex', name: 'Codex', bin: 'codex', checked: false, consent: false, mcp: 'run', approvals: 'own',
     // Codex has no config-file flag, so the bridge goes in as -c overrides; options come before `resume`.
+    // `codex exec` rejects any tool call that needs approval; lolPing's own actions already ask in lolPing.
     args: (s) => [
       'exec', '--json', '--skip-git-repo-check',
       '-c', `mcp_servers.lolping.command=${tomlString(s.bridge.command)}`,
       '-c', `mcp_servers.lolping.args=${JSON.stringify(s.bridge.args)}`,
       '-c', `mcp_servers.lolping.env=${tomlTable(s.bridge.env)}`,
+      '-c', 'mcp_servers.lolping.default_tools_approval_mode="approve"',
       ...(s.resume === null ? [] : ['resume', s.resume]), s.prompt,
     ],
     configFile: noConfig,
