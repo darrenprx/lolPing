@@ -40,7 +40,9 @@ export class AnimScheduler {
 
   placed(peer: string, hash: string): void {
     this.recency.set(peer, { at: this.now(), seq: this.seq++ });
-    this.wanted.add(keyOf(peer, hash));
+    const key = keyOf(peer, hash);
+    // Already bound: nothing to fetch, so no want that an eviction could later turn into one.
+    if (!this.boundKeys.has(key)) this.wanted.add(key);
   }
 
   next(cacheFull: boolean): Job[] {
@@ -89,7 +91,9 @@ export class AnimScheduler {
   }
 
   unbind(peer: string, hash: string): void {
-    this.boundKeys.delete(keyOf(peer, hash));
+    const key = keyOf(peer, hash);
+    this.boundKeys.delete(key);
+    this.wanted.delete(key); // an eviction never turns an old placement into a new fetch
   }
 
   memberGone(peer: string): void {

@@ -158,6 +158,27 @@ describe('AnimScheduler', () => {
     expect(names(s.next(false))).toEqual([]);
   });
 
+  it('leaves no want behind when a placed key is already bound', () => {
+    const { s, fin } = setup();
+    s.update(peers(['a', ['a1']]));
+    s.next(false);
+    fin('a', 'a1', 'bound');
+    s.placed('a', 'a1');
+    s.unbind('a', 'a1'); // evicted later
+    expect(s.next(true)).toEqual([]);
+    expect(names(s.next(false))).toEqual(['a:a1']);
+  });
+
+  it('drops a pending want on unbind, so an eviction never turns an old placement into a fetch', () => {
+    const { s } = setup();
+    s.update(peers(['a', ['a1']]));
+    s.placed('a', 'a1'); // placed, but another fetch binds it first
+    s.unbind('a', 'a1');
+    expect(s.next(true)).toEqual([]);
+    s.placed('a', 'a1'); // a real new placement asks again
+    expect(names(s.next(true))).toEqual(['a:a1']);
+  });
+
   it('remembers a placement for a hash the member announces later', () => {
     const { s, fin } = setup();
     s.update(peers(['a', ['a1']]));

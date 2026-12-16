@@ -208,6 +208,38 @@ describe('AnimSync', () => {
     expect(calls).toHaveLength(3);
   });
 
+  it('does not cascade evictions when members re-ping originals they already have bound', async () => {
+    sync.stop();
+    make({ maxBytes: ANIM_MAX_BYTES * 10, maxFiles: 3 });
+    const P4 = '4444444444444444';
+    peers = [peer(P1, [H(1)]), peer(P2, [H(2)]), peer(P3, [H(3)])];
+    sync.tick();
+    calls[0].resolve(got(A(1)));
+    await vi.waitFor(() => expect(ready).toHaveLength(1));
+    clock += 10;
+    calls[1].resolve(got(A(2)));
+    await vi.waitFor(() => expect(ready).toHaveLength(2));
+    clock += 10;
+    sync.tick();
+    calls[2].resolve(got(A(3)));
+    await vi.waitFor(() => expect(ready).toHaveLength(3));
+    peers = [...peers, peer(P4, [H(4)])];
+    sync.tick();
+    expect(calls).toHaveLength(3); // the 3-file cap is full: no prefetch for P4
+
+    for (const [p, n] of [[P1, 1], [P2, 2], [P3, 3]] as const) sync.placed(p, H(n)); // re-pings of bound emotes
+    clock += 10;
+    sync.placed(P4, H(4));
+    calls[3].resolve(got(A(4))); // evicts the least used, A(1)
+    await vi.waitFor(() => expect(ready).toHaveLength(4));
+    for (let i = 0; i < 10; i++) {
+      clock += ANIM_TICK_MS;
+      sync.tick();
+    }
+    expect(calls).toHaveLength(4);
+    expect(sync.originalUrl(P4, H(4))).toBe(originalAnimUrl(A(4)));
+  });
+
   it('drops a prefetched original that no longer fits without writing it', async () => {
     sync.stop();
     make({ maxBytes: ANIM_MAX_BYTES * 10, maxFiles: 2 });

@@ -147,7 +147,11 @@ export class AnimSync extends EventEmitter {
       });
       this.settle(run, fetching).then(
         (binding) => {
-          if (binding) this.announce(binding);
+          try {
+            if (binding) this.announce(binding);
+          } catch (err) {
+            console.warn('[emotes] animated original announce failed:', (err as Error).message);
+          }
         },
         (err: unknown) => {
           console.warn('[emotes] animated original fetch failed:', (err as Error).message);
