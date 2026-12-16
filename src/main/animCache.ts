@@ -1,4 +1,4 @@
-import { mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { AnimFmt } from './animWire';
 import { renameWithRetry } from './settingsStore';
@@ -26,6 +26,9 @@ export class AnimCache {
   private entries = new Map<string, Entry>();
   /** Set after the first write failure, so the log says so once: originals stay unavailable and the still keeps showing. */
   private broken = false;
+  /** Puts and sweeps run one at a time: they share tmp names and evict from a snapshot of the index. */
+  private queue: Promise<unknown> = Promise.resolve();
+  private tmpSeq = 0;
 
   constructor(
     private readonly dir: string,
@@ -38,7 +41,17 @@ export class AnimCache {
   ) {}
 
   /** Reads what earlier sessions left behind, drops old temp files and applies the caps. Run once at launch. */
-  async present(): Promise<void> {
+  present(): Promise<void> {
+    return this.serial(() => this.load());
+  }
+
+  private serial<T>(job: () => Promise<T>): Promise<T> {
+    const run = this.queue.then(job, job);
+    this.queue = run.catch(() => undefined);
+    return run;
+  }
+
+  private async load(): Promise<void> {
     let names: string[];
     try {
       names = await readdir(this.dir);
@@ -72,7 +85,11 @@ export class AnimCache {
   /** An original was shown: it counts as the most recently used. */
   touch(a: string): void {
     const e = this.entries.get(a);
-    if (e) this.use(a, e);
+    if (!e) return;
+    this.use(a, e);
+    const at = new Date(this.now());
+    // Recency has to survive a relaunch, which rebuilds the index from mtimes.
+    void utimes(join(this.dir, `${a}.${e.fmt}`), at, at).catch(() => undefined);
   }
 
   /** True when `size` more bytes fit beside everything in `keep`, so a put would not need to evict a bound original. */
@@ -89,9 +106,13 @@ export class AnimCache {
   }
 
   /** Stores an original that has already been verified against its hash and header. False when the disk refused. */
-  async put(a: string, fmt: AnimFmt, bytes: Uint8Array, keep: ReadonlySet<string>): Promise<boolean> {
-    if (!HASH_RE.test(a)) return false;
-    const tmp = join(this.dir, `${a}.${fmt}.tmp`);
+  put(a: string, fmt: AnimFmt, bytes: Uint8Array, keep: ReadonlySet<string>): Promise<boolean> {
+    if (!HASH_RE.test(a)) return Promise.resolve(false);
+    return this.serial(() => this.store(a, fmt, bytes, keep));
+  }
+
+  private async store(a: string, fmt: AnimFmt, bytes: Uint8Array, keep: ReadonlySet<string>): Promise<boolean> {
+    const tmp = join(this.dir, `${a}.${fmt}.${this.tmpSeq++}.tmp`);
     try {
       await mkdir(this.dir, { recursive: true });
       await writeFile(tmp, bytes);
@@ -108,7 +129,7 @@ export class AnimCache {
     if (old && old.fmt !== fmt) await rm(join(this.dir, `${a}.${old.fmt}`), { force: true }).catch(() => undefined);
     this.use(a, { fmt, size: bytes.length, at: 0 });
     await this.evict(keep);
-    return true;
+    return this.fileOf(a) !== null; // false when the caps and keep left no room for it
   }
 
   private use(a: string, e: Entry): void {

@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -144,5 +144,55 @@ describe('AnimCache', () => {
     expect(warn).toHaveBeenCalledTimes(1);
     expect(broken.fileOf(HASH(1))).toBeNull();
     warn.mockRestore();
+  });
+
+  it('lets concurrent puts of the same original both succeed without a warning', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const results = await Promise.all(Array.from({ length: 8 }, () => cache.put(HASH(1), 'gif', bytesOf(100), NONE)));
+    expect(results).toEqual(Array(8).fill(true));
+    expect(warn).not.toHaveBeenCalled();
+    expect(files(dir)).toEqual([`${HASH(1)}.gif`]);
+    warn.mockRestore();
+  });
+
+  it('calls onEvict once per evicted original when concurrent puts each evict', async () => {
+    for (let n = 1; n <= 3; n++) {
+      clock += 10;
+      await cache.put(HASH(n), 'gif', bytesOf(100), NONE);
+    }
+    clock += 10;
+    await Promise.all([
+      cache.put(HASH(4), 'gif', bytesOf(450), NONE),
+      cache.put(HASH(5), 'gif', bytesOf(450), NONE),
+      cache.put(HASH(6), 'gif', bytesOf(450), NONE)
+    ]);
+    expect([...evicted].sort()).toEqual([...new Set(evicted)].sort());
+    const sizes = files(dir).map((f) => statSync(join(dir, f)).size);
+    expect(sizes.reduce((x, y) => x + y, 0)).toBeLessThanOrEqual(1000);
+    expect(evicted.length + files(dir).length).toBe(6);
+    for (const f of files(dir)) expect(cache.fileOf(f.slice(0, 64))).not.toBeNull();
+  });
+
+  it('answers false when the original it just wrote had to go', async () => {
+    const keep = new Set([HASH(1)]);
+    await cache.put(HASH(1), 'gif', bytesOf(900), keep);
+    expect(await cache.put(HASH(2), 'gif', bytesOf(200), keep)).toBe(false);
+    expect(cache.fileOf(HASH(2))).toBeNull();
+  });
+
+  it('keeps a touched original newer than its neighbours after a relaunch', async () => {
+    for (let n = 1; n <= 3; n++) {
+      clock = Date.now() + n * 1000;
+      await cache.put(HASH(n), 'gif', bytesOf(100), NONE);
+      const t = new Date(Date.now() - (10 - n) * 1000);
+      utimesSync(join(dir, `${HASH(n)}.gif`), t, t);
+    }
+    clock = Date.now() + 10_000;
+    cache.touch(HASH(1));
+    await vi.waitFor(() => expect(statSync(join(dir, `${HASH(1)}.gif`)).mtimeMs).toBeGreaterThan(Date.now() + 5000));
+    const small = new AnimCache(dir, () => clock, (a) => evicted.push(a), { maxBytes: 1000, maxFiles: 2 });
+    await small.present();
+    expect(small.fileOf(HASH(1))).not.toBeNull();
+    expect(evicted).toEqual([HASH(2)]);
   });
 });
