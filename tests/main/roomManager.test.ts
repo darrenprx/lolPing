@@ -1233,7 +1233,8 @@ describe('animated originals', () => {
     sam.presence({ em: ['ab'.repeat(16)], an: 1 });
     const [peer] = room.animPeers();
     expect(peer).toMatchObject({ peer: sam.peer, em: ['ab'.repeat(16)], ip: '10.0.0.7' });
-    expect(peer.pk).toBe(room.memberKey(sam.peer));
+    const bytes = new TextEncoder().encode('hello');
+    expect(verifyBody(peer.pk, bytes, signBody(sam.id, bytes))).toBe(true);
     new Remote('2222222222222222', 'lan:10.0.0.8:47474', lan).presence({ an: 1 }); // unsigned: no proved key
     expect(room.animPeers().map((p) => p.peer)).toEqual([sam.peer]);
     sam.presence({ em: [] });
@@ -1305,7 +1306,8 @@ describe('animated originals', () => {
     });
   });
 
-  it('signs with the session identity so memberKey of our id verifies it', async () => {
+  it('signs with the session identity so the key our presence proves verifies it', async () => {
+    serving = true; // our presence says an: 1, so the other app lists us in animPeers with that key
     await joinActive();
     const lan2 = new FakeTransport('lan');
     const other = new RoomManager({
@@ -1315,13 +1317,12 @@ describe('animated originals', () => {
     });
     try {
       await other.join(CODE);
-      for (const x of lan.sent) lan2.deliver('lan:me:47474', x.packet); // the other app hears our signed presence
-      const key = other.memberKey(room.self);
+      for (const x of lan.sent) lan2.deliver('lan:10.0.0.9:47474', x.packet); // the other app hears our presence
+      const key = other.animPeers().find((p) => p.peer === room.self)?.pk;
       if (!key) throw new Error('presence not heard');
       const bytes = new TextEncoder().encode('hello');
       expect(verifyBody(key, bytes, room.signDetached(bytes))).toBe(true);
       expect(verifyBody(key, new TextEncoder().encode('hullo'), room.signDetached(bytes))).toBe(false);
-      expect(other.memberKey('0000000000000000')).toBeNull();
     } finally {
       other.quit();
     }

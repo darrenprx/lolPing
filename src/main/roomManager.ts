@@ -333,11 +333,6 @@ export class RoomManager extends EventEmitter {
     return this.keys?.animKey ?? null;
   }
 
-  /** The key a member's signed presence proved, or null (not in the room, or on 0.5.1 or older). */
-  memberKey(peer: string): KeyObject | null {
-    return this.members.get(peer)?.pk ?? null;
-  }
-
   /** The member's LAN IP when originals may move between us: stills refuse wants from muted and outdated members too. */
   private animIp(m: Member): string | null {
     return m.muted || m.needsUpdate ? null : this.lanIp(m);
