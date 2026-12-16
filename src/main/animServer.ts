@@ -55,6 +55,9 @@ interface Conn {
   ip: string;
   timers: NodeJS.Timeout[];
   done: boolean;
+  /** The request is being answered: its read may still hold up to 5 MB after the socket is gone. */
+  busy: boolean;
+  released: boolean;
 }
 
 /**
@@ -79,6 +82,11 @@ export class AnimServer {
     this.requestMs = opts.requestMs ?? REQUEST_MS;
     this.idleMs = opts.idleMs ?? IDLE_MS;
     this.totalMs = opts.totalMs ?? TOTAL_MS;
+  }
+
+  /** A member left the room: their serving budget goes with them. */
+  memberGone(peer: string): void {
+    this.gate.forget(peer);
   }
 
   get listening(): boolean {
@@ -139,13 +147,14 @@ export class AnimServer {
   private accept(server: Server, sock: Socket): void {
     sock.on('error', () => undefined); // 'close' follows and does the bookkeeping
     const ip = normaliseIp(sock.remoteAddress);
-    // Checked before a byte is read: only a current member's LAN address gets a slot.
-    const member = ip !== null && this.deps.membersAt(ip).length > 0;
-    if (this.server !== server || !this.deps.key() || !ip || !member || !this.gate.open(ip)) {
+    // Checked before a byte is read: only a current member's LAN address, none of them over budget, gets a slot.
+    const members = ip ? this.deps.membersAt(ip) : [];
+    const welcome = members.length > 0 && !members.some((m) => this.gate.overBudget(m));
+    if (this.server !== server || !this.deps.key() || !ip || !welcome || !this.gate.open(ip)) {
       sock.destroy();
       return;
     }
-    const c: Conn = { sock, ip, timers: [], done: false };
+    const c: Conn = { sock, ip, timers: [], done: false, busy: false, released: false };
     this.conns.add(c);
     sock.once('close', () => this.finish(c));
     const request = setTimeout(() => this.finish(c), this.requestMs);
@@ -165,7 +174,11 @@ export class AnimServer {
       asked = true;
       clearTimeout(request);
       if (frames.length > 1) return this.finish(c);
-      void this.answer(c, frames[0]).catch(() => this.finish(c));
+      c.busy = true;
+      void this.answer(c, frames[0]).catch(() => this.finish(c)).finally(() => {
+        c.busy = false;
+        if (c.done) this.release(c);
+      });
     });
     sock.on('end', () => {
       if (!asked) this.finish(c); // a client may half-close after its request, not before
@@ -173,14 +186,21 @@ export class AnimServer {
     sock.resume();
   }
 
-  /** Ends a connection once, however it ends: timers stop and its slot is freed. */
+  /** Ends a connection once, however it ends: timers stop, and its slot is freed once its answer has settled too. */
   private finish(c: Conn): void {
     if (c.done) return;
     c.done = true;
     for (const t of c.timers) clearTimeout(t);
     this.conns.delete(c);
-    this.gate.close(c.ip);
     c.sock.destroy();
+    if (!c.busy) this.release(c);
+  }
+
+  /** Frees a slot only when nothing of the connection is left: a reset mustn't let another read start beside this one. */
+  private release(c: Conn): void {
+    if (c.released) return;
+    c.released = true;
+    this.gate.close(c.ip);
   }
 
   private finishAll(): void {
@@ -192,19 +212,22 @@ export class AnimServer {
     if (!key) return this.finishAll();
     const req = this.parse(key, frame);
     if (!req || !this.allowed(req, c.ip)) return this.finish(c);
+    // Every request costs a frame, so a member who only ever reads headers still runs out of reads and hashes.
+    if (!this.gate.spend(req.from, ANIM_DATA_BYTES)) return this.finish(c);
     const found = await this.deps.original(req.h);
-    if (c.done || !this.sameKey(key)) return this.finish(c);
+    if (this.endedAfterWait(c, key)) return;
     const orig = found && found.bytes.length > 0 && found.bytes.length <= ANIM_MAX_BYTES ? found : null;
     const unsigned: UnsignedHeader = orig
       ? { h: req.h, a: await sha256Hex(orig.bytes), size: orig.bytes.length, fmt: orig.fmt }
       : { h: req.h, none: true };
-    if (c.done || !this.sameKey(key)) return this.finish(c);
+    if (this.endedAfterWait(c, key)) return;
     const header = { ...unsigned, sg: this.deps.sign(headerSignedBytes(unsigned, req)) };
     if (!(await this.send(c, key, Buffer.from(JSON.stringify(header))))) return;
     if (orig) {
       for (let at = 0; at < orig.bytes.length; at += ANIM_DATA_BYTES) {
         const part = orig.bytes.subarray(at, at + ANIM_DATA_BYTES);
-        if (!this.sameKey(key) || !this.gate.spend(req.from, part.length)) return this.finish(c);
+        if (this.endedAfterWait(c, key)) return;
+        if (!this.gate.spend(req.from, part.length)) return this.finish(c);
         if (!(await this.send(c, key, part))) return;
       }
     }
@@ -212,11 +235,23 @@ export class AnimServer {
     c.sock.end();
   }
 
-  /** Still in the room whose key opened the request. Out of any room, every connection ends. */
+  /** Still in the room whose key opened the request. */
   private sameKey(key: Buffer): boolean {
     const now = this.deps.key();
-    if (!now) this.finishAll();
     return now !== null && now.equals(key);
+  }
+
+  /** After an await: ends every connection when we are out of any room, this one when it closed or the room changed. */
+  private endedAfterWait(c: Conn, key: Buffer): boolean {
+    if (!this.deps.key()) {
+      this.finishAll();
+      return true;
+    }
+    if (c.done || !this.sameKey(key)) {
+      this.finish(c);
+      return true;
+    }
+    return false;
   }
 
   private parse(key: Buffer, frame: Buffer): AnimRequest | null {

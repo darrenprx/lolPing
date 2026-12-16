@@ -304,7 +304,8 @@ describe('AnimServer', () => {
   it('stops sending once a member is over budget, and refuses their next request', async () => {
     const bytes = original(3 * ANIM_DATA_BYTES);
     const w = world({ originals: new Map([[H, { bytes, fmt: 'gif' }]]) });
-    const server = serve(w, { budgetBytes: ANIM_DATA_BYTES + 1 });
+    // A request costs a frame, then two data frames fit before the budget is reached.
+    const server = serve(w, { budgetBytes: 2 * ANIM_DATA_BYTES + 1 });
     await server.start();
     const first = await client(server);
     first.ask(request());
@@ -315,6 +316,70 @@ describe('AnimServer', () => {
     second.ask(request());
     await second.closed;
     expect(second.frames).toEqual([]);
+  });
+
+  it('charges each request, so a member who only reads headers runs out', async () => {
+    const w = world();
+    const server = serve(w, { budgetBytes: 3 * ANIM_DATA_BYTES });
+    await server.start();
+    const got: number[] = [];
+    for (let n = 0; n < 4; n++) {
+      const c = await client(server);
+      c.ask(request({ h: H2, n: nonce(40 + n) }));
+      await c.closed;
+      got.push(c.frames.length);
+    }
+    expect(got).toEqual([1, 1, 1, 0]);
+    expect(w.reads).toBe(3);
+  });
+
+  it('refuses a connection from an address whose member is over budget, until memberGone forgets them', async () => {
+    const w = world();
+    const server = serve(w, { budgetBytes: ANIM_DATA_BYTES, requestMs: 60_000 });
+    await server.start();
+    const first = await client(server);
+    first.ask(request({ h: H2 }));
+    await first.closed;
+    expect(first.frames).toHaveLength(1);
+    const refused = await client(server);
+    await refused.closed; // on accept, without a request
+    expect(refused.frames).toEqual([]);
+    server.memberGone(FRIEND);
+    const again = await client(server);
+    again.ask(request({ h: H2, n: nonce(50) }));
+    await again.closed;
+    expect(again.frames).toHaveLength(1);
+  });
+
+  it('closes a connection at the total timeout, and keeps its slot until its read is done', async () => {
+    let release = (): void => undefined;
+    const w = world({
+      originals: new Map([[H, { bytes: original(5000), fmt: 'gif' }]]),
+      hold: new Promise<void>((r) => { release = r; }),
+    });
+    const server = serve(w, { totalMs: 100, requestMs: 60_000 });
+    await server.start();
+    const held = [await client(server), await client(server)];
+    held.forEach((c, i) => c.ask(request({ n: nonce(60 + i) })));
+    await until(() => w.reads === 2);
+    await Promise.all(held.map((c) => c.closed));
+    expect(held.map((c) => c.frames)).toEqual([[], []]);
+    // Both reads are still in flight: a third connection from this address is refused, its request never read.
+    const third = await client(server);
+    third.ask(request({ n: nonce(62) }));
+    await third.closed;
+    expect(third.frames).toEqual([]);
+    expect(w.reads).toBe(2);
+    w.hold = null;
+    release();
+    let served: Client | null = null;
+    for (let n = 0; !served; n++) {
+      const c = await client(server);
+      c.ask(request({ h: H2, n: nonce(70 + n) }));
+      await c.closed;
+      if (c.frames.length) served = c;
+    }
+    expect(served.frames).toHaveLength(1);
   });
 
   it('closes every connection, and answers nothing, once we have left the room', async () => {
