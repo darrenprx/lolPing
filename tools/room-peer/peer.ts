@@ -4,19 +4,24 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
-import { checkStill } from '../../src/main/emoteLibrary';
+import { fetchOriginal } from '../../src/main/animClient';
+import { AnimServer } from '../../src/main/animServer';
+import type { AnimFmt } from '../../src/main/animWire';
+import { checkAnim, checkStill } from '../../src/main/emoteLibrary';
 import { EmoteTransfer } from '../../src/main/emoteTransfer';
-import { LanTransport } from '../../src/main/lanTransport';
+import { LAN_PORT, LanTransport } from '../../src/main/lanTransport';
 import { RelayTransport } from '../../src/main/relayTransport';
-import { deriveRoomKeys, makeIdentity, open, peerIdOf, seal, signBody } from '../../src/main/roomCrypto';
+import { deriveRoomKeys, makeIdentity, open, peerIdOf, publicKeyOf, seal, signBody, verifyBody } from '../../src/main/roomCrypto';
 import { RateLimiter } from '../../src/main/rateLimiter';
 import { RELAY_PING_BURST, RELAY_PING_RATE } from '../../src/main/roomManager';
 import type { Transport } from '../../src/main/transport';
 import { EMOTE_CATALOG } from '../../src/shared/emoteCatalog';
+import { sniffImage } from '../../src/shared/imageSniff';
 import { ALL_PINGS } from '../../src/shared/pings';
 import { parseRoomCode } from '../../src/shared/roomCode';
 import {
-  decodeMessage, encodeMessage, joinSigned, MAX_TEXT, PEER_RE, PROTOCOL_VERSION, sanitizeText, type RoomFeatureOff, type RoomMessage,
+  decodeSigned, encodeMessage, joinSigned, MAX_TEXT, PEER_RE, PROTOCOL_VERSION, sanitizeText, type PresenceMsg, type RoomFeatureOff,
+  type RoomMessage,
 } from '../../src/shared/roomProtocol';
 import { VOTE_MS } from '../../src/shared/voteTally';
 
@@ -32,6 +37,10 @@ const { values, positionals } = parseArgs({
     relay: { type: 'boolean', default: false }, // through the public relays instead of the LAN
     emotes: { type: 'boolean', default: false }, // also send emotes, alternating with the pings
     image: { type: 'string' }, // a still .webp this peer owns: it announces and serves it, and its custom emote uses it
+    anim: { type: 'string' }, // an animated GIF or WebP original of --image: announced with an: 1 and served over TCP
+    'anim-port': { type: 'string' }, // the TCP port it serves originals on (default 47474, lolPing's own)
+    'anim-delay': { type: 'string' }, // ms the original waits before it is sent, so a placement can beat the download
+    'no-anim-fetch': { type: 'boolean', default: false }, // don't fetch the originals members announce
     app: { type: 'string', default: 'room-peer' }, // the app version it announces; 0.5.2 or newer can see text and votes
     text: { type: 'string' }, // a room text line to send every 5 s
     alive: { type: 'boolean', default: false }, // an alive line about a random member every 7 s
@@ -46,7 +55,7 @@ const { values, positionals } = parseArgs({
 const parsed = parseRoomCode(positionals.join(' '));
 if (!parsed.ok) {
   console.error('usage: node tools/room-peer/run.mjs PING-XXXXX-XXXXX [--name Bot] [--color 0-7] [--rate 1] [--host 127.0.0.1] [--port 47475] [--display 1] [--relay] [--emotes] [--image still.webp]'
-    + ' [--app 0.5.2] [--text "hello"] [--alive] [--vote ff|ready] [--answer yes|no] [--nf text,votes] [--legacy] [--forge <peer id>]');
+    + ' [--anim original.gif] [--anim-port 47474] [--anim-delay 0] [--no-anim-fetch] [--app 0.5.2] [--text "hello"] [--alive] [--vote ff|ready] [--answer yes|no] [--nf text,votes] [--legacy] [--forge <peer id>]');
   process.exit(1);
 }
 
@@ -65,6 +74,26 @@ if (values.answer !== undefined && values.answer !== 'yes' && values.answer !== 
 }
 if (values.forge !== undefined && !PEER_RE.test(values.forge)) {
   console.error('--forge takes a peer id: 16 lower-case hex characters');
+  process.exit(1);
+}
+const animOptions = values.anim !== undefined || values['anim-port'] !== undefined || values['anim-delay'] !== undefined
+  || values['no-anim-fetch'];
+if (values.relay && animOptions) {
+  console.error('--anim, --anim-port, --anim-delay and --no-anim-fetch work on the LAN only: originals never go through the relays');
+  process.exit(1);
+}
+if (values.anim !== undefined && (!values.image || values.legacy)) {
+  console.error('--anim needs --image (the still it belongs to) and a signed peer (not --legacy)');
+  process.exit(1);
+}
+if ((values['anim-port'] !== undefined || values['anim-delay'] !== undefined) && values.anim === undefined) {
+  console.error('--anim-port and --anim-delay need --anim');
+  process.exit(1);
+}
+const animPort = Number(values['anim-port'] ?? LAN_PORT);
+const animDelay = Number(values['anim-delay'] ?? 0);
+if (!Number.isInteger(animPort) || animPort < 1 || animPort > 65535 || !Number.isFinite(animDelay) || animDelay < 0) {
+  console.error('--anim-port is a port number and --anim-delay a number of milliseconds');
   process.exit(1);
 }
 const nf = (values.nf ?? '').split(',').filter(Boolean);
@@ -91,9 +120,18 @@ if (image && checkStill(image) !== null) {
   process.exit(1);
 }
 const imageHash = image ? createHash('sha256').update(image).digest('hex').slice(0, 32) : null;
+// --anim: the original must pass the checks a receiver runs, and be a GIF or WebP.
+const anim = values.anim ? new Uint8Array(readFileSync(values.anim)) : null;
+const sniffed = anim ? sniffImage(anim) : null;
+const animFmt: AnimFmt | null = sniffed === 'gif' || sniffed === 'webp' ? sniffed : null;
+if (anim && (checkAnim(anim) !== null || !animFmt)) {
+  console.error(`--anim must be a GIF or WebP of at most 5 MB and 1024 px (${checkAnim(anim) ?? 'type'})`);
+  process.exit(1);
+}
+let serving = false; // announce an: 1 only while the port is ours
 const presence = (): Buffer =>
   packet({ t: 'presence', proto: PROTOCOL_VERSION, app: values.app, name: values.name, color: Number(values.color), status: 'on',
-    em: imageHash ? [imageHash] : [], nf, ...(identity ? { pk: identity.pk.toString('base64') } : {}) });
+    em: imageHash ? [imageHash] : [], nf, ...(serving ? { an: 1 } : {}), ...(identity ? { pk: identity.pk.toString('base64') } : {}) });
 
 const transport: Transport = values.relay
   ? new RelayTransport()
@@ -107,6 +145,10 @@ const answered = new Set<string>();
 const relayCap = new RateLimiter(Date.now);
 const names = new Map<string, string>(); // member peer ID → the name its presence announced
 const nameOf = (p: string): string => names.get(p) ?? p;
+const lanSeen = new Map<string, number>(); // member peer ID → when its last LAN packet arrived
+const ANIM_HEARD_MS = 15_000; // as long as the app keeps a silent LAN member
+const lanIp = (key: string | undefined): string | null => (key ? /^lan:(.+):\d+$/.exec(key)?.[1] ?? null : null);
+const animFetched = new Set<string>(); // member peer ID + hash: each original is fetched once, never retried
 const transfer = new EmoteTransfer({
   now: Date.now,
   have: (h) => h === imageHash || received.has(h),
@@ -136,12 +178,35 @@ function answerVote(id: string, openMs: number): void {
   const timer = setInterval(send, 3000);
   setTimeout(() => clearInterval(timer), openMs);
 }
+/** Fetches each original a member announces over the LAN, once, from its address, with the key its signed presence proved. */
+function fetchOriginals(msg: PresenceMsg, from: string, body: Uint8Array, sig: string | null): void {
+  const ip = lanIp(from);
+  const raw = msg.pk ? Buffer.from(msg.pk, 'base64') : null;
+  const owner = raw && peerIdOf(raw) === msg.peer ? publicKeyOf(raw) : null;
+  if (!ip || !owner || !sig || !verifyBody(owner, body, sig)) return;
+  for (const h of msg.em) {
+    const id = `${msg.peer}\n${h}`;
+    if (animFetched.has(id)) continue;
+    animFetched.add(id);
+    const started = Date.now();
+    const req = { v: 1 as const, to: msg.peer, from: peer, h, n: randomBytes(16).toString('base64') };
+    const signal = new AbortController().signal;
+    void fetchOriginal({ host: ip, port: LAN_PORT, key: keys.animKey, req, owner, have: () => false, signal }).then((r) => {
+      if (r.kind === 'got') {
+        console.log(`[in] original ${h} -> ${r.a.slice(0, 12)} ${r.bytes.length} bytes ${r.fmt} in ${Date.now() - started} ms, `
+          + 'passed the hash and image checks');
+      } else console.log(`[in] original ${h}: ${r.kind === 'none' ? 'none' : 'failed'}`);
+    });
+  }
+}
 transport.on('status', (s) => console.log(`[${label}] ${s}`));
 transport.on('packet', (from: string, data: Uint8Array) => {
   const plain = open(keys.msgKey, data);
-  const msg = plain && decodeMessage(plain);
-  if (!msg || msg.peer === peer) return;
+  const decoded = plain && decodeSigned(plain);
+  const msg = decoded?.msg;
+  if (!decoded || !msg || msg.peer === peer) return;
   lanKeys.set(msg.peer, from);
+  lanSeen.set(msg.peer, Date.now());
   if (msg.t === 'presence') names.set(msg.peer, msg.name);
   if (msg.t === 'want') {
     if (msg.to !== peer) return;
@@ -163,11 +228,33 @@ transport.on('packet', (from: string, data: Uint8Array) => {
     if (!values.relay && !answered.has(msg.peer)) transport.sendTo(from, presence());
     answered.add(msg.peer);
     transfer.announced(msg.peer, msg.em);
+    if (msg.an === 1 && !values.relay && !values['no-anim-fetch']) fetchOriginals(msg, from, decoded.body, decoded.sig);
   } else {
     console.log(`[in] bye from ${msg.peer}`);
     transfer.memberGone(msg.peer);
   }
 });
+const animServer = anim && animFmt && imageHash && identity
+  ? new AnimServer({
+    now: Date.now,
+    key: () => keys.animKey,
+    selfId: () => peer,
+    // Members heard over this LAN address lately: the server serves nobody else.
+    membersAt: (ip) => [...lanKeys].filter(([p, k]) => lanIp(k) === ip && Date.now() - (lanSeen.get(p) ?? 0) < ANIM_HEARD_MS)
+      .map(([p]) => p),
+    announced: () => [imageHash],
+    original: async (h) => {
+      if (h !== imageHash) return null;
+      if (animDelay > 0) await new Promise((resolve) => setTimeout(resolve, animDelay));
+      return { bytes: anim, fmt: animFmt };
+    },
+    sign: (bytes) => signBody(identity, bytes),
+  }, { port: animPort, host: '0.0.0.0' })
+  : null;
+if (animServer) {
+  serving = await animServer.start();
+  console.log(serving ? `[out] serving original ${imageHash} on TCP ${animPort}` : `[out] not serving originals: TCP ${animPort} is not free`);
+}
 transport.start(keys);
 
 setInterval(() => transport.broadcast(presence()), values.relay ? 10_000 : 2000);
@@ -239,6 +326,7 @@ if (values.forge) {
 console.log(`room-peer "${values.name}" (${peer}${identity ? '' : ', legacy'}) in room ${positionals.join(' ')} over ${values.relay ? 'the relays' : 'the LAN'} — Ctrl+C to leave`);
 process.on('SIGINT', () => {
   transfer.stop();
+  animServer?.stop();
   transport.broadcast(packet({ t: 'bye' }));
   transport.stop();
   void transport.whenClosed().then(() => process.exit(0));

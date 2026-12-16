@@ -17,6 +17,10 @@ node tools/room-peer/run.mjs PING-XXXXX-XXXXX --name Bot --rate 1
 | `--relay` | off | Join through the public relays instead of the LAN |
 | `--emotes` | off | Also send emotes (see below) |
 | `--image` | none | A still `.webp` this peer owns and shares (see below) |
+| `--anim` | none | A GIF or animated WebP original of `--image`; the peer announces and serves it over TCP (LAN only, see below) |
+| `--anim-port` | `47474` | The TCP port it serves originals on (LAN only) |
+| `--anim-delay` | `0` | Milliseconds its original waits before it is sent (LAN only) |
+| `--no-anim-fetch` | off | Don't fetch the originals members announce (LAN only) |
 | `--app` | `room-peer` | The app version it announces. `0.5.2` or newer makes lolPing treat it as able to see text and votes (see below) |
 | `--text` | none | A line of room text, at most 120 characters, sent every 5 s at a random spot on `--display` |
 | `--alive` | off | Every 7 s, an alive line about a random member |
@@ -47,6 +51,22 @@ node tools/room-peer/run.mjs PING-XXXXX-XXXXX --emotes --rate 0.5 --image still.
 ```
 
 Two peers on different ports reach each other too: the second one sends to the first on port 47474, and the first answers.
+
+## Animated originals
+
+Over the LAN, lolPing members fetch each other's animated originals over TCP port 47474, ahead of time. The peer takes part both ways. These options are refused with `--relay`: lolPing serves and fetches originals only over the LAN.
+
+Fetching is always on. For each member that announces `an: 1` and was heard over the LAN, the peer fetches the original of each announced image once, from that member's address, and prints `[in] original <hash> -> <first 12 hex of its hash> <size> bytes <gif|webp> in <ms> ms, passed the hash and image checks`, or `[in] original <hash>: none` or `[in] original <hash>: failed`. It does not retry. `--no-anim-fetch` turns this off.
+
+With `--anim original.gif` (and `--image`, which it belongs to) the peer owns an original: it announces `an: 1`, listens on TCP `--anim-port` and prints `[out] serving original <hash> on TCP <port>`. The file must pass the checks a receiver runs: a GIF or WebP of at most 5 MB and 1024 px. With `--emotes`, its custom emote every 10 s uses the `--image` hash, so lolPing shows the original once it has it. `--anim-delay 3000` holds each send for 3 s, so a placement can arrive while lolPing is still downloading and you can watch the still switch to the animation. If the port is taken, it says so and does not announce `an: 1`.
+
+On two computers, a firewall must allow TCP 47474 inbound on the owner's side.
+
+On one computer, start the peer with `--anim` before lolPing joins the room. It then holds TCP 47474, lolPing's own server can't bind (it logs that and keeps working as a receiver) and lolPing fetches from 127.0.0.1.
+
+```bash
+node tools/room-peer/run.mjs PING-XXXXX-XXXXX --emotes --rate 0.5 --image still.webp --anim original.gif --anim-delay 3000
+```
 
 ## Text and votes
 
