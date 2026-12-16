@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { resolveEmoteFile } from '../../src/main/appProtocol';
 import { EmoteLibrary, emoteFileFrom, readOriginal, resolveEmoteArt } from '../../src/main/emoteLibrary';
-import { ANIM_MAX_BYTES, customAnimUrl, customStillUrl, type CustomEmote, type EmoteFile } from '../../src/shared/emotes';
+import { ANIM_MAX_BYTES, customAnimUrl, customStillUrl, originalAnimUrl, type CustomEmote, type EmoteFile } from '../../src/shared/emotes';
 
 vi.mock('electron', () => ({ net: {}, protocol: {} }));
 
@@ -438,5 +438,29 @@ describe('readOriginal', () => {
     expect(await readOriginal(dir, H)).toBeNull();
     writeFileSync(join(dir, `${H}.anim.gif`), gif(2000, 200));
     expect(await readOriginal(dir, H)).toBeNull();
+  });
+});
+
+describe('resolveEmoteArt with a friend\'s original', () => {
+  const HASH = 'a'.repeat(32);
+  const orig = (h: string): string | null => (h === HASH ? originalAnimUrl('f'.repeat(64)) : null);
+
+  it('plays the sender original for a remote placement when one is bound', () => {
+    const mine = [{ id: `c:${HASH}`, name: 'x', animated: false, fx: 5 }];
+    const playing = { kind: 'custom', url: originalAnimUrl('f'.repeat(64)), animated: true };
+    expect(resolveEmoteArt(`c:${HASH}`, mine, true, () => false, orig)).toEqual({ ...playing, fx: 5 }); // own entry
+    expect(resolveEmoteArt(`c:${HASH}`, [], true, () => true, orig)).toEqual({ ...playing, fx: 0 }); // cached still
+  });
+
+  it('keeps the still for a remote placement with no original', () => {
+    const none = (): string | null => null;
+    expect(resolveEmoteArt(`c:${HASH}`, [], true, () => true, none)).toEqual({ kind: 'custom', url: customStillUrl(HASH), animated: false, fx: 0 });
+    expect(resolveEmoteArt(`c:${HASH}`, [], true, () => true)).toEqual({ kind: 'custom', url: customStillUrl(HASH), animated: false, fx: 0 });
+  });
+
+  it('ignores the original for our own placements and for emotes we cannot show', () => {
+    const mine = [{ id: `c:${HASH}`, name: 'x', animated: false }];
+    expect(resolveEmoteArt(`c:${HASH}`, mine, false, () => true, orig)).toMatchObject({ url: customStillUrl(HASH), animated: false });
+    expect(resolveEmoteArt(`c:${HASH}`, [], true, () => false, orig)).toEqual({ kind: 'placeholder' });
   });
 });

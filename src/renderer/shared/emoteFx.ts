@@ -34,8 +34,13 @@ export function envelope(child: HTMLElement, variant: number): HTMLDivElement {
  * keeps the effects looping.
  */
 export function emoteFxContent(variant: number, url: string): HTMLDivElement {
+  return emoteFxImage(variant, url).fx;
+}
+
+/** Like emoteFxContent, with the image too, for a caller that changes its `src` later. */
+export function emoteFxImage(variant: number, url: string): { fx: HTMLDivElement; img: HTMLImageElement } {
   const img = image();
   img.addEventListener('error', () => img.replaceWith(bubble()), { once: true });
   img.src = url;
-  return envelope(img, variant);
+  return { fx: envelope(img, variant), img };
 }

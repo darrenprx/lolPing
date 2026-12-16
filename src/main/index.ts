@@ -229,6 +229,7 @@ function start(): void {
   serveAppScheme({
     rendererRoot: process.env.ELECTRON_RENDERER_URL ? null : join(__dirname, '../renderer'), // development pages come from Vite
     emoteDirs: () => [library.dir, cache.dir], // the library wins; the cache only fills the gaps
+    animCacheDir: join(settingsDir(), 'emote-anim-cache'),
   });
   if (IS_MAC) {
     app.dock?.hide(); // a menu bar app: the Dock icon only shows while settings are open
@@ -253,8 +254,8 @@ function start(): void {
 
   const overlays = new OverlayManager(
     overlaySettings(settings, resolveLang(settings.language, app.getLocale())),
-    (ref, remote) =>
-      resolveEmoteArt(ref, settings.customEmotes, remote, (hash) => {
+    (ref, from) =>
+      resolveEmoteArt(ref, settings.customEmotes, from !== null, (hash) => {
         if (!settings.friendEmotes || !cache.has(hash)) return false; // off: friends' images show as the placeholder
         cache.touch(hash); // a shown still is the most recently used at the next cache sweep
         return true;
