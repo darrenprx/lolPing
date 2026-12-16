@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { connect, createServer, Socket, type Server } from 'node:net';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { CONNECT_TIMEOUT_MS, fetchOriginal, type FetchResult } from '../../src/main/animClient';
+import { CONNECT_TIMEOUT_MS, fetchOriginal, REFUSED_WITHIN_MS, type FetchResult } from '../../src/main/animClient';
 import { AnimServer, type AnimServerDeps } from '../../src/main/animServer';
 import {
   ANIM_DATA_BYTES, encodeFrame, headerSignedBytes, type AnimFmt, type AnimRequest, type UnsignedHeader,
@@ -205,6 +205,22 @@ describe('fetchOriginal', () => {
       expect(await get(port)).toEqual({ kind: 'refused' });
     } finally {
       for (const s of held) s.destroy();
+    }
+  });
+
+  it('fails, not refused, when the owner stays silent and closes only after the refusal window', async () => {
+    let asked: (sock: Socket) => void = () => undefined;
+    const heard = new Promise<Socket>((resolve) => { asked = resolve; });
+    const { port } = await fake((sock) => sock.once('data', () => asked(sock)));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const pending = get(port);
+      const sock = await heard; // connected and asked: the window is running
+      await vi.advanceTimersByTimeAsync(REFUSED_WITHIN_MS);
+      sock.end();
+      expect(await pending).toEqual({ kind: 'failed' });
+    } finally {
+      vi.useRealTimers();
     }
   });
 

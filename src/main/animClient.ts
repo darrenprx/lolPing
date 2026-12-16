@@ -14,7 +14,7 @@ export type FetchResult =
   | { kind: 'got'; a: string; fmt: AnimFmt; bytes: Uint8Array }
   /** No connection was made: the connect timed out or was refused. */
   | { kind: 'unreachable' }
-  /** Connected, but the owner closed before sending a byte: it was busy, or our share of its budget is spent. */
+  /** Connected, but the owner closed at once without a byte: it was busy, or our share of its budget is spent. */
   | { kind: 'refused' }
   | { kind: 'failed' };
 
@@ -33,6 +33,8 @@ export interface FetchOptions {
   timeoutMs?: number;
   /** The connect alone. Default CONNECT_TIMEOUT_MS. */
   connectTimeoutMs?: number;
+  /** After the connect, how long a close with no byte still counts as refused. Default REFUSED_WITHIN_MS. */
+  refusedWithinMs?: number;
   /** Opens the socket; tests pass one that never connects. */
   open?: (to: { host: string; port: number }) => Socket;
 }
@@ -40,6 +42,8 @@ export interface FetchOptions {
 export const FETCH_TIMEOUT_MS = 60_000;
 /** A LAN connect takes milliseconds: one still pending after this is dropped, e.g. by a firewall that only lets UDP in. */
 export const CONNECT_TIMEOUT_MS = 5_000;
+/** An owner refuses at once; a silent connection closed later is a failure, so it can't hold a slot for free. */
+export const REFUSED_WITHIN_MS = 2_000;
 
 /**
  * Fetches one original from a room member over one connection and verifies it. The owner may be hostile, so nothing is
@@ -54,6 +58,8 @@ export function fetchOriginal(o: FetchOptions): Promise<FetchResult> {
     let settled = false;
     let connected = false;
     let received = false;
+    let refusable = false;
+    let refuseTimer: NodeJS.Timeout | undefined;
     let header: Extract<AnimHeader, { size: number }> | null = null;
     let buf: Buffer | null = null;
     let got = 0;
@@ -67,6 +73,7 @@ export function fetchOriginal(o: FetchOptions): Promise<FetchResult> {
       settled = true;
       clearTimeout(timer);
       clearTimeout(connectTimer);
+      clearTimeout(refuseTimer);
       o.signal.removeEventListener('abort', onAbort);
       sock.destroy(); // frees the server's slot at once
       resolve(result);
@@ -139,7 +146,7 @@ export function fetchOriginal(o: FetchOptions): Promise<FetchResult> {
     const lost = (): void => {
       if (complete) return;
       if (!connected) unreachable();
-      else if (!received) settle({ kind: 'refused' });
+      else if (!received && refusable) settle({ kind: 'refused' });
       else fail();
     };
     sock.on('error', lost);
@@ -148,6 +155,8 @@ export function fetchOriginal(o: FetchOptions): Promise<FetchResult> {
     sock.once('connect', () => {
       connected = true;
       clearTimeout(connectTimer);
+      refusable = true;
+      refuseTimer = setTimeout(() => { refusable = false; }, o.refusedWithinMs ?? REFUSED_WITHIN_MS);
       sock.write(encodeFrame(sealFrame(o.key, Buffer.from(JSON.stringify(o.req)))));
     });
   });
