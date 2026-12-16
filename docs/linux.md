@@ -32,6 +32,10 @@ While the helper holds a device, other apps can't see it directly. If another to
 - `LOLPING_INPUT=evdev` or `LOLPING_INPUT=x11` forces a backend.
 - `LOLPING_ALLOW_XWAYLAND=1` keeps the X11 backend inside a Wayland session, which only sees input going to XWayland windows. Only for testing.
 
+## Rooms and firewalls
+
+Rooms on the local network use UDP port 47474, and friends' animated images use TCP port 47474. If a firewall is on, allow UDP and TCP port 47474 on trusted local networks.
+
 ## Build
 
 Install Node.js **22.12 or newer** and a C++20 compiler. On Ubuntu/Debian:
