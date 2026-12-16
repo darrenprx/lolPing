@@ -1,5 +1,5 @@
 <!--
-Title: Conventional Commits, e.g. "fix(helper): keep clicks in order after a cancelled wheel". It becomes the squashed commit.
+Title: Conventional Commits, e.g. "fix(helper): keep clicks in order after a cancelled wheel". It becomes the commit message on main.
 标题请用 Conventional Commits 格式，例如 "fix(helper): keep clicks in order after a cancelled wheel"，它会成为合并后的提交信息。
 Read AGENTS.md first, and give it to your AI agent if you use one. 请先阅读 AGENTS.md；如果使用 AI 工具，请让它也读取。
 -->
@@ -17,6 +17,7 @@ Fixes #
 Ran by hand on:
 - [ ] Windows 11
 - [ ] macOS (Apple Silicon)
+- [ ] Linux (X11 or Wayland)
 
 ## Checklist
 

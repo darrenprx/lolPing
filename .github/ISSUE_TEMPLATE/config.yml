@@ -1,8 +1,11 @@
 blank_issues_enabled: false
 contact_links:
   - name: Questions and help
-    url: https://github.com/darrenprx/lolPing/discussions
+    url: https://github.com/darrenprx/lolPing/discussions/categories/q-a
     about: Ask how something works or get help setting it up.
   - name: Share your fork or mod
-    url: https://github.com/darrenprx/lolPing/discussions
+    url: https://github.com/darrenprx/lolPing/discussions/categories/show-and-tell
     about: Show what you built on lolPing. Please don't open an issue for it.
+  - name: Report a security problem
+    url: https://github.com/darrenprx/lolPing/security/advisories/new
+    about: Report it privately, not in a public issue. See SECURITY.md.
