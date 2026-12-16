@@ -12,7 +12,7 @@ import { resolveLang, strings, type Strings } from '../shared/i18n';
 import {
   SETTINGS_CH, type About, type AppStatus, type PanelAction, type PanelState, type TeammateHistoryOp,
 } from '../shared/ipc';
-import { announcedEmoteHashes } from '../shared/emotes';
+import { announcedEmoteHashes, customHash, customStillUrl, isCustomRef } from '../shared/emotes';
 import { featureOn, liveKeys, roomFeaturesOff } from '../shared/features';
 import { hotkeyLabel } from '../shared/keys';
 import { LOGO_TEXTURE } from '../shared/pings';
@@ -30,20 +30,26 @@ import { wordsContinuesByDefault } from '../shared/teammate/threads';
 import type { HistoryState, MateAction, MateView } from '../shared/teammateIpc';
 import { parseTextInput } from '../shared/textCommands';
 import { updateErrorText, type UpdateState } from '../shared/update';
+import { AnimCache } from './animCache';
+import { fetchOriginal } from './animClient';
+import { animOn, originalResolver, ServeSwitch, shouldServe } from './animGate';
+import { AnimServer } from './animServer';
+import { AnimSync } from './animSync';
 import { registerAppScheme, serveAppScheme } from './appProtocol';
 import { AppIcons } from './appIcons';
 import { resolveTarget, toShared } from './displayNumbers';
 import { EmoteCache } from './emoteCache';
-import { EmoteLibrary, resolveEmoteArt } from './emoteLibrary';
+import { EmoteLibrary, readOriginal, resolveEmoteArt } from './emoteLibrary';
 import { EmoteTransfer } from './emoteTransfer';
 import { isFile } from './fileState';
 import { InputBridge } from './inputBridge';
-import { LanTransport } from './lanTransport';
+import { LAN_PORT, LanTransport } from './lanTransport';
 import { manualCommand, runLinuxSetup, SETUP_SCRIPT, stageManualScript } from './linuxSetup';
 import { RelPoints } from './relPoints';
 import { RELAYS } from './relays';
 import { RelayTransport } from './relayTransport';
 import { OverlayManager, type AskClick, type AskRelease, type SharedEmote, type SharedPing } from './overlayManager';
+import { OwnOriginals } from './ownOriginals';
 import {
   assetPath, buildResourcePath, contextHelperPath, helperExePath, IS_LINUX, IS_MAC, IS_PORTABLE, linuxSetupScriptPath, PLATFORM,
   PORTABLE_DATA_DIR, settingsDir,
@@ -51,7 +57,7 @@ import {
 import { deriveRoomKeys } from './roomCrypto';
 import { RoomHistory } from './roomHistory';
 import { PanelWindows } from './panelWindows';
-import { MAX_MEMBERS, RoomManager, type RoomToast } from './roomManager';
+import { MAX_MEMBERS, RoomManager, type RemoteEmote, type RoomToast } from './roomManager';
 import { postLine, startRoomText, type RoomTextDeps } from './roomText';
 import { RoomVotes, voteResultLine } from './roomVotes';
 import { registerSettingsIpc } from './settingsIpc';
@@ -226,10 +232,14 @@ function start(): void {
   const library = new EmoteLibrary(join(settingsDir(), 'emotes'));
   const cache = new EmoteCache(join(settingsDir(), 'emote-cache'), Date.now);
   void cache.present();
+  const animCacheDir = join(settingsDir(), 'emote-anim-cache');
+  // Friends' animated originals from the LAN. An evicted one is unbound, so it is fetched again when next due.
+  const animCache = new AnimCache(animCacheDir, Date.now, (a) => animSync.evicted(a));
+  void animCache.present();
   serveAppScheme({
     rendererRoot: process.env.ELECTRON_RENDERER_URL ? null : join(__dirname, '../renderer'), // development pages come from Vite
     emoteDirs: () => [library.dir, cache.dir], // the library wins; the cache only fills the gaps
-    animCacheDir: join(settingsDir(), 'emote-anim-cache'),
+    animCacheDir,
   });
   if (IS_MAC) {
     app.dock?.hide(); // a menu bar app: the Dock icon only shows while settings are open
@@ -251,6 +261,10 @@ function start(): void {
   let mateFailed = false; // it couldn't start: its ask key stays off for this session
   /** The settings as the helper and overlays use them: without the teammate once it failed to start. */
   const effective = (s: Settings): Settings => (mateFailed ? { ...s, features: { ...s.features, teammate: false } } : s);
+  /** Friends' animated originals are fetched, served and shown: not paused, and both switches on. */
+  const originalsOn = (): boolean =>
+    animOn({ enabled, friendEmotes: settings.friendEmotes, emotesFeature: featureOn(settings, 'emotes') });
+  const originalOf = originalResolver(originalsOn, (peer, hash) => animSync.originalUrl(peer, hash));
 
   const overlays = new OverlayManager(
     overlaySettings(settings, resolveLang(settings.language, app.getLocale())),
@@ -259,7 +273,7 @@ function start(): void {
         if (!settings.friendEmotes || !cache.has(hash)) return false; // off: friends' images show as the placeholder
         cache.touch(hash); // a shown still is the most recently used at the next cache sweep
         return true;
-      }),
+      }, (hash) => originalOf(from, hash)),
   );
   overlays.start();
   const bridge = new InputBridge({ command: helperExePath() });
@@ -318,8 +332,12 @@ function start(): void {
   }
 
   // Room: pings shared with other lolPing users, on the network and through public relays.
-  const lan = new LanTransport();
+  const lanHost = '0.0.0.0'; // the originals server listens on the same addresses as the room socket
+  const lan = new LanTransport({ bindAddress: lanHost });
   const relay = new RelayTransport({ urls: relayUrls() });
+  // With emotes switched off we announce none, so friends don't send stills for emotes we won't use.
+  const announceEmotes = (): string[] =>
+    (featureOn(settings, 'emotes') ? announcedEmoteHashes(settings.emoteWheel, settings.clickEmoteId) : []);
   const room = new RoomManager({
     transports: [lan, relay],
     now: Date.now,
@@ -334,9 +352,8 @@ function start(): void {
       const target = resolveTarget(overlays.numbered(), d);
       return target ? { displayId: target.id, width: target.bounds.width, height: target.bounds.height } : null;
     },
-    // With emotes switched off we announce none, so friends don't send stills for emotes we won't use.
-    announceEmotes: () => (featureOn(settings, 'emotes') ? announcedEmoteHashes(settings.emoteWheel, settings.clickEmoteId) : []),
-    serveAnim: () => false, // the originals server comes in a later change
+    announceEmotes,
+    serveAnim: (): boolean => animServer.listening && originalsOn(),
   });
   // Custom emote stills travel both ways: this side asks for friends' hashes and answers wants for our own.
   const transfer = new EmoteTransfer({
@@ -361,6 +378,58 @@ function start(): void {
   room.on('want', (w: Parameters<EmoteTransfer['onWant']>[0]) => transfer.onWant(w));
   room.on('chunk', (c: Parameters<EmoteTransfer['onChunk']>[0]) => transfer.onChunk(c));
   room.on('memberGone', (peer: string) => transfer.memberGone(peer));
+  // Animated originals travel only to members on the LAN: we serve ours over TCP and fetch theirs ahead of time.
+  const animServer = new AnimServer({
+    now: Date.now,
+    key: () => room.animKey(),
+    selfId: () => room.self,
+    membersAt: (ip) => room.membersAt(ip),
+    announced: announceEmotes,
+    original: (hash) => readOriginal(library.dir, hash),
+    sign: (bytes) => room.signDetached(bytes),
+  }, { host: lanHost });
+  const ownOriginals = new OwnOriginals(library.dir);
+  const ownAnimated = (s: Settings): string[] => s.customEmotes.filter((c) => c.animated).map((c) => customHash(c.id));
+  const animSync = new AnimSync({
+    now: Date.now,
+    active: () => room.animKey() !== null && originalsOn(),
+    peers: () => room.animPeers(),
+    selfId: () => room.self,
+    key: () => room.animKey(),
+    randomBytes: (n) => randomBytes(n),
+    own: (hash) => ownOriginals.get(hash),
+    fetch: fetchOriginal,
+    cache: animCache,
+    port: LAN_PORT,
+  });
+  // A friend's still already on screen switches to its animation once the original arrives.
+  animSync.on('ready', (peer: string, hash: string, url: string) => {
+    overlays.swapRemoteEmote(peer, customStillUrl(hash), url);
+  });
+  room.on('memberGone', (peer: string) => {
+    animSync.memberGone(peer);
+    animServer.memberGone(peer);
+  });
+  // The presence says whether we serve, so it goes out again as soon as the listener opens or closes.
+  const serveSwitch = new ServeSwitch(animServer, () => room.profileChanged());
+  let animRoom: string | null = null;
+  let animWasOn = false;
+  /** Serving and fetching originals follow the room, the pause and the switches. Nothing carries over between rooms. */
+  const syncAnim = (): void => {
+    const { code, phase } = room.state();
+    const on = originalsOn();
+    if (code !== animRoom) {
+      animRoom = code;
+      animSync.leave();
+      if (code) void ownOriginals.warm(ownAnimated(settings));
+    }
+    serveSwitch.set(shouldServe({ inRoom: phase === 'active', animOn: on }));
+    if (on !== animWasOn) {
+      animWasOn = on;
+      animSync.tick(); // a pause or switch-off aborts transfers now, not at the next round
+    }
+  };
+  room.on('state', syncAnim);
   const roomState = (): RoomState => {
     const all = screen.getAllDisplays();
     return {
@@ -501,7 +570,8 @@ function start(): void {
     const shared = toShared(overlays.numbered(), p.displayId, p.x, p.y);
     if (shared) room.sendPing(p.id, shared);
   });
-  room.on('remoteEmote', (p) => {
+  room.on('remoteEmote', (p: RemoteEmote) => {
+    if (isCustomRef(p.ref) && originalsOn()) animSync.placed(p.peer, customHash(p.ref)); // fetched first
     if (featureOn(settings, 'emotes')) overlays.spawnRemoteEmote(p);
   });
   overlays.on('sharedEmote', (p: SharedEmote) => {
@@ -612,6 +682,7 @@ function start(): void {
   });
   powerMonitor.on('resume', () => {
     lan.rebind();
+    serveSwitch.resume();
     relay.wake();
   });
 
@@ -677,6 +748,7 @@ function start(): void {
     const t = text();
     overlays.toast(on ? t.toastOn : t.toastOff, t.toastToggleHint(hotkeyLabel(store.get().toggleHotkey, PLATFORM)));
     syncRoomFlags();
+    syncAnim();
     pushStatus();
   }
 
@@ -1173,6 +1245,11 @@ function start(): void {
       if (!featureOn(s, 'rooms')) room.leave();
       tray.setRoomsShown(featureOn(s, 'rooms'));
     }
+    if (
+      s.friendEmotes !== previous.friendEmotes || featureOn(s, 'emotes') !== featureOn(previous, 'emotes')
+      || featureOn(s, 'rooms') !== featureOn(previous, 'rooms')
+    ) syncAnim();
+    if (animRoom && ownAnimated(s).join() !== ownAnimated(previous).join()) void ownOriginals.warm(ownAnimated(s));
     if (s.autoUpdateCheck !== previous.autoUpdateCheck) updater?.setAutoCheck(s.autoUpdateCheck);
     if (s.roomMuted !== previous.roomMuted) {
       syncRoomFlags();
@@ -1353,6 +1430,8 @@ function start(): void {
     updater?.stop(); // aborts a download and drops a check in flight; an install that is quitting the app is left alone
     room.quit(); // says bye, so the others see "left" instead of waiting for a timeout
     transfer.stop();
+    animSync.stop();
+    animServer.stop();
     stopWaitingForAccess();
     const mateStopped = stopMate();
     tray.destroy();

@@ -45,7 +45,7 @@ export function normaliseIp(address: string | undefined): string | null {
   return /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i.exec(address)?.[1] ?? address;
 }
 
-async function sha256Hex(bytes: Uint8Array): Promise<string> {
+export async function sha256Hex(bytes: Uint8Array): Promise<string> {
   // WebCrypto hashes on the thread pool, so a 5 MB original doesn't hold up the main process.
   return Buffer.from(await webcrypto.subtle.digest('SHA-256', bytes)).toString('hex');
 }
