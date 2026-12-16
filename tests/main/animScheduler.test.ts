@@ -122,16 +122,15 @@ describe('AnimScheduler', () => {
     expect(names(s.next(false))).toEqual(['a:a1']);
   });
 
-  it('counts an unreachable member as a failure of that still, so it is given up after three', () => {
+  it('never gives a still up because its member was unreachable', () => {
     const { s, fin, advance } = setup();
     s.update(peers(['a', ['a1']]));
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 5; i++) {
       expect(names(s.next(false))).toEqual(['a:a1']);
       fin('a', 'a1', 'unreachable');
       advance(ANIM_UNREACHABLE_MS);
     }
-    advance(10 * 60_000);
-    expect(s.next(false)).toEqual([]);
+    expect(names(s.next(false))).toEqual(['a:a1']);
   });
 
   it('holds off a member who refused for a short while, and never gives a still up for refusals', () => {

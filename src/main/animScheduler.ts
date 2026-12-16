@@ -2,7 +2,7 @@
 
 export const ANIM_IN_FLIGHT_MAX = 2;
 export const ANIM_RETRY_MS = [10_000, 60_000] as const;
-/** After a member's TCP never connected, nothing is asked of them for this long, whichever still is next. */
+/** After a member's TCP never connected, nothing is asked of them for this long; no failure is counted. */
 export const ANIM_UNREACHABLE_MS = 60_000;
 /** After a member closed a connection unanswered, nothing is asked of them for this long; no failure is counted. */
 export const ANIM_REFUSED_MS = 10_000;
@@ -11,8 +11,8 @@ export const ANIM_REFUSED_MS = 10_000;
 export type Job = { readonly peer: string; readonly hash: string; readonly id: number };
 /**
  * 'cancelled' is the coordinator's own abort: the job goes back in line with no retry counted. 'unreachable' (no
- * connection made) counts like 'failed' and also holds off the whole member. 'refused' (closed before a byte) holds off
- * the member briefly and counts nothing: an owner at capacity or over our budget must not make a still final.
+ * connection made) and 'refused' (closed at once without a byte) hold off the whole member and count nothing: neither
+ * is about the still, so neither may make it final.
  */
 export type Outcome = 'bound' | 'none' | 'failed' | 'unreachable' | 'refused' | 'cancelled';
 
@@ -84,7 +84,7 @@ export class AnimScheduler {
       this.retryAt.delete(key);
     } else if (outcome === 'none') {
       this.finalKeys.add(key);
-    } else if (outcome === 'failed' || outcome === 'unreachable') {
+    } else if (outcome === 'failed') {
       const count = (this.failures.get(key) ?? 0) + 1;
       this.failures.set(key, count);
       if (count > ANIM_RETRY_MS.length) {
