@@ -64,19 +64,37 @@ export class FrameTooLarge extends Error {
 
 /** Splits a TCP byte stream into sealed frames. */
 export class FrameReader {
-  private buf: Buffer = Buffer.alloc(0);
+  private chunks: Buffer[] = [];
+  private size = 0;
+  /** Bytes the frame in progress needs, prefix included; 0 until its 4-byte length has arrived. */
+  private need = 0;
 
   /** Complete frames so far. Throws FrameTooLarge as soon as a length prefix is over the cap, before its body arrives. */
   push(chunk: Buffer): Buffer[] {
-    this.buf = this.buf.length ? Buffer.concat([this.buf, chunk]) : chunk;
+    this.chunks.push(chunk);
+    this.size += chunk.length;
     const out: Buffer[] = [];
-    while (this.buf.length >= 4) {
-      const len = this.buf.readUInt32BE(0);
-      if (len > FRAME_PLAIN_MAX + FRAME_OVERHEAD) throw new FrameTooLarge();
-      if (this.buf.length < 4 + len) break;
-      out.push(Buffer.from(this.buf.subarray(4, 4 + len)));
-      this.buf = this.buf.subarray(4 + len);
+    // Copy only when the length or the whole declared body is complete, so byte-at-a-time input stays linear.
+    for (;;) {
+      if (!this.need) {
+        if (this.size < 4) break;
+        const len = this.join().readUInt32BE(0);
+        if (len > FRAME_PLAIN_MAX + FRAME_OVERHEAD) throw new FrameTooLarge();
+        this.need = 4 + len;
+      }
+      if (this.size < this.need) break;
+      const all = this.join();
+      out.push(Buffer.from(all.subarray(4, this.need)));
+      const rest = all.subarray(this.need);
+      this.chunks = rest.length ? [rest] : [];
+      this.size = rest.length;
+      this.need = 0;
     }
     return out;
+  }
+
+  private join(): Buffer {
+    if (this.chunks.length > 1) this.chunks = [Buffer.concat(this.chunks)];
+    return this.chunks[0] ?? Buffer.alloc(0);
   }
 }

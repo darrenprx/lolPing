@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ANIM_DATA_BYTES, encodeFrame, FrameReader, FrameTooLarge, headerSignedBytes, parseAnimHeader, parseAnimRequest,
 } from '../../src/main/animWire';
-import { FRAME_PLAIN_MAX } from '../../src/main/roomCrypto';
+import { FRAME_OVERHEAD, FRAME_PLAIN_MAX } from '../../src/main/roomCrypto';
 import { ANIM_MAX_BYTES } from '../../src/shared/emotes';
 
 const H = 'ab'.repeat(16);
@@ -23,13 +23,21 @@ describe('FrameReader', () => {
     expect(new FrameReader().push(wire)).toEqual(frames);
   });
 
+  it('yields a max-size frame fed one byte at a time', () => {
+    const body = Buffer.alloc(FRAME_PLAIN_MAX + FRAME_OVERHEAD, 7);
+    const reader = new FrameReader();
+    const got: Buffer[] = [];
+    for (const b of encodeFrame(body)) got.push(...reader.push(Buffer.from([b])));
+    expect(got).toEqual([body]);
+  });
+
   it('throws FrameTooLarge for a declared length over the cap before buffering it', () => {
     const reader = new FrameReader();
     const head = Buffer.alloc(4);
-    head.writeUInt32BE(FRAME_PLAIN_MAX + 29 + 1);
+    head.writeUInt32BE(FRAME_PLAIN_MAX + FRAME_OVERHEAD + 1);
     expect(() => reader.push(head)).toThrow(FrameTooLarge);
     const ok = Buffer.alloc(4);
-    ok.writeUInt32BE(FRAME_PLAIN_MAX + 29);
+    ok.writeUInt32BE(FRAME_PLAIN_MAX + FRAME_OVERHEAD);
     expect(new FrameReader().push(ok)).toEqual([]);
   });
 

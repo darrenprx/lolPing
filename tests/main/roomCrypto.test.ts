@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  deriveRoomKeys, FRAME_PLAIN_MAX, makeIdentity, MAX_PACKET, open, openFrame, peerIdOf, publicKeyOf, seal, sealFrame, signBody, verifyBody,
+  deriveRoomKeys, FRAME_PLAIN_MAX, makeIdentity, MAX_PACKET, open, openFrame, peerIdOf, publicKeyOf, seal, sealFrame,
+  signBody, verifyBody,
 } from '../../src/main/roomCrypto';
 import { PEER_RE } from '../../src/shared/roomProtocol';
 
@@ -10,6 +11,7 @@ describe('deriveRoomKeys', () => {
     const k = await deriveRoomKeys('0000000000');
     expect(k.msgKey.toString('hex')).toBe('2b8ef59047332409e1662fe75774f9383fcd16b655fcb3db975f0e80ad2043da');
     expect(k.relayTopic).toBe('0381782f350540d4639958bed594ae3b2b1a3d11683146e542edb34db89b6910');
+    expect(k.animKey.toString('hex')).toBe('9aefaacbf7fcaf49366fac86219f86de0f0d65ce20063d156466d810516bc9cb');
     expect(Object.keys(k).sort()).toEqual(['animKey', 'msgKey', 'relayTopic']);
   });
 
