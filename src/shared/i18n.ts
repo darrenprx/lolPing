@@ -2,6 +2,7 @@ import type { FeatureId } from './features';
 import type { PingId } from './pings';
 import type { Platform } from './platform';
 import type { MemberPath } from './room';
+import type { AgentSignIn } from './teammate/agents';
 import type { AskFailure } from './teammate/askMachine';
 import type { ConnectAppId } from './teammate/connectApps';
 
@@ -149,6 +150,8 @@ interface MateAskText {
     addLolPing: (where: string | null) => string;
     /** The working folder (a fixed one, or where the thread's session was) is gone. */
     noFolder: (name: string) => string;
+    /** The agent stopped because it isn't signed in; how to sign in. */
+    signIn: (name: string, how: AgentSignIn) => string;
   };
   /** A spot refused while the ask key is held: a fifth one, or one on another display than the first. */
   spotsFull: string;
@@ -202,6 +205,9 @@ const enMateAsk: MateAskText = {
     notConnected: (name) => `${name} didn’t connect to lolPing within 10 seconds.`,
     addLolPing: (where) => ` Check that lolPing is in ${where ?? 'its MCP settings'}.`,
     noFolder: (name) => `The folder ${name} isn’t there any more.`,
+    signIn: (name, how) => `${name} isn’t signed in. ${'run' in how ? `Run ${how.run} in a terminal.`
+      : 'open' in how ? `Run ${how.open} in a terminal and ${how.type === null ? 'sign in there' : `type ${how.type}`}.`
+        : `Open ${name} and sign in, or save a key there.`}`,
   },
   spotsFull: 'Up to 4 spots per ask',
   spotsDisplay: 'Spots in one ask stay on one screen',
@@ -1328,6 +1334,9 @@ const zh: Strings = {
         notConnected: (name) => `${name} 在 10 秒内没有连接到 lolPing。`,
         noFolder: (name) => `文件夹 ${name} 已经不在了。`,
         addLolPing: (where) => (where === null ? '请检查它的 MCP 设置里是否加了 lolPing。' : `请检查 ${where} 里是否加了 lolPing。`),
+        signIn: (name, how) => `${name} 还没有登录。${'run' in how ? `请在终端里运行 ${how.run}。`
+          : 'open' in how ? `请在终端里运行 ${how.open}，${how.type === null ? '在里面登录' : `然后输入 ${how.type}`}。`
+            : `请打开 ${name} 登录，或在里面保存密钥。`}`,
       },
       spotsFull: '一次最多 4 处',
       spotsDisplay: '一次提问的几处要在同一块屏幕上',

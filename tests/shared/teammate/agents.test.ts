@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  AGENT_PRESET_IDS, AGENT_PRESETS, agentPrompt, DISPLAY_TOOLS, presetForClient, type AgentPresetId, type AgentRunSpec,
+  AGENT_PRESET_IDS, AGENT_PRESETS, agentPrompt, DISPLAY_TOOLS, presetForClient, signInNeeded, type AgentExit,
+  type AgentPresetId, type AgentRunSpec,
 } from '../../../src/shared/teammate/agents';
 
 const ASK_DIR = 'C:\\a b&c';
@@ -203,19 +204,24 @@ describe('agents', () => {
     expect(argv('gemini', null)).toEqual(['-p', p, '--output-format', 'stream-json']);
     expect(argv('gemini', 'g1')).toEqual(['-p', p, '--output-format', 'stream-json', '--resume', 'g1']);
     expect(argv('qwen', 'q1')).toEqual(['-p', p, '--output-format', 'stream-json', '--resume', 'q1']);
-    expect(argv('copilot', null)).toEqual(['-p', p, '--additional-mcp-config', `@${cfg}`, '--allow-tool', 'lolping']);
-    expect(argv('copilot', 'c1').slice(-2)).toEqual(['--resume', 'c1']);
+    expect(argv('copilot', null)).toEqual([
+      '-p', p, '--additional-mcp-config', `@${cfg}`, '--allow-tool', 'lolping', '--output-format', 'json',
+    ]);
+    // --resume takes an optional value, so the id goes in the same word.
+    expect(argv('copilot', 'c1').slice(-1)).toEqual(['--resume=c1']);
     expect(argv('cursor', null)).toEqual(['-p', p, '--output-format', 'stream-json']);
     expect(argv('cursor', 'u1').slice(-2)).toEqual(['--resume', 'u1']);
     expect(argv('opencode', null)).toEqual(['run', p, '--format', 'json']);
     expect(argv('opencode', 'o1')).toEqual(['run', p, '--format', 'json', '--session', 'o1']);
     expect(argv('kimi', null)).toEqual(['--print', '-c', p, '--mcp-config-file', cfg]);
     expect(argv('kimi', 'k1').slice(-2)).toEqual(['-r', 'k1']);
-    expect(argv('auggie', null)).toEqual(['--print', '--quiet', p, '--mcp-config', cfg]);
-    expect(argv('auggie', 'a1')).toEqual(argv('auggie', null));
+    // Auggie 1.x rejects --quiet; --mode json prints the session header.
+    expect(argv('auggie', null)).toEqual(['--print', '--mode', 'json', p, '--mcp-config', cfg]);
+    expect(argv('auggie', 'a1')).toEqual(['--print', '--mode', 'json', p, '--mcp-config', cfg, '--session', 'a1']);
     expect(argv('droid', null)).toEqual(['exec', '-o', 'stream-json', p]);
     expect(argv('droid', 'd1')).toEqual(['exec', '-o', 'stream-json', '-s', 'd1', p]);
     expect(argv('qoder', null)).toEqual(['-p', p, '--output-format', 'stream-json']);
+    expect(argv('qoder', 'q1')).toEqual(['-p', p, '--output-format', 'stream-json', '--resume=q1']);
     expect(argv('kiro', null)).toEqual(['chat', '--no-interactive', p]);
     expect(argv('kiro', 'r1')).toEqual(['chat', '--no-interactive', '--resume-id', 'r1', p]);
     const codex = argv('codex', null);
@@ -274,9 +280,57 @@ describe('agents', () => {
     expect(AGENT_PRESETS.cursor.parse('{"type":"system","session_id":"u-1"}')).toEqual({ session: 'u-1' });
     expect(AGENT_PRESETS.droid.parse('{"type":"system","session_id":"d-1"}')).toEqual({ session: 'd-1' });
     expect(AGENT_PRESETS.opencode.parse('{"type":"step_start","sessionID":"ses_1"}')).toEqual({ session: 'ses_1' });
-    for (const id of ['copilot', 'kimi', 'auggie', 'goose', 'qoder', 'kiro'] as const) {
+    // Kimi's argv still targets the retired kimi-cli, and Kiro's headless run prints no id.
+    for (const id of ['kimi', 'kiro'] as const) {
       expect(AGENT_PRESETS[id].parse('{"type":"x","session_id":"s","sessionId":"s"}'), id).toEqual({});
     }
+  });
+
+  // Copilot CLI 1.0.128, signed out, `--output-format json`: the session id is on the closing result line.
+  it('reads Copilot CLI\'s session id from its result line', () => {
+    const parse = AGENT_PRESETS.copilot.parse;
+    expect(parse('{"type":"result","timestamp":"2026-12-16T18:44:45.908Z","sessionId":"8fa0957d-e353-4100-83a5-4398d16e7acc",'
+      + '"exitCode":1,"usage":{"premiumRequests":0,"totalApiDurationMs":0,"sessionDurationMs":79}}'))
+      .toEqual({ session: '8fa0957d-e353-4100-83a5-4398d16e7acc' });
+    expect(parse('{"type":"assistant.message","sessionId":"x"}')).toEqual({});
+    expect(parse('Error: No authentication information found.')).toEqual({});
+  });
+
+  // Auggie 1.2.3, signed out, `--print --mode json`: the first line is the session header.
+  it('reads Auggie\'s session id from its session header', () => {
+    const parse = AGENT_PRESETS.auggie.parse;
+    expect(parse('{"type":"session","version":3,"id":"191fbe39-b4aa-48e2-8a57-8191609507ae",'
+      + '"timestamp":"2026-12-16T18:47:58.850Z","cwd":"C:\\\\work"}')).toEqual({ session: '191fbe39-b4aa-48e2-8a57-8191609507ae' });
+    expect(parse('{"type":"message","id":"m-1"}')).toEqual({});
+  });
+
+  // Goose 1.63.0 against a local model server: the banner names the session, also when it resumes one.
+  it('reads Goose\'s session id from its banner', () => {
+    const parse = AGENT_PRESETS.goose.parse;
+    expect(parse('    __( O)>  \u25cf new session \u00b7 openai mock-model')).toEqual({});
+    expect(parse('   \\____)    20261216_4 \u00b7 C:\\work')).toEqual({ session: '20261216_4' });
+    expect(parse('   \\____)    20261216_12 \u00b7 /home/me/work')).toEqual({ session: '20261216_12' });
+    expect(parse('     L L     goose is ready')).toEqual({});
+    expect(parse('Session 20261216_4 is mentioned in a reply')).toEqual({});
+  });
+
+  // Qoder CLI 1.1.114 writes Claude Code's stream-json shape (taken from its bundle; no signed-in run).
+  it('reads Qoder CLI\'s session id and its failed result', () => {
+    const parse = AGENT_PRESETS.qoder.parse;
+    expect(parse('{"type":"system","subtype":"init","cwd":"C:\\\\work","session_id":"q-1","tools":[]}')).toEqual({ session: 'q-1' });
+    expect(parse('{"type":"result","subtype":"error_during_execution","is_error":true,"result":"quota","session_id":"q-1"}'))
+      .toEqual({ session: 'q-1', error: 'quota' });
+  });
+
+  // Droid 1.35.0, signed out, `exec -o stream-json`.
+  it('reads Droid\'s session id and its error line', () => {
+    const parse = AGENT_PRESETS.droid.parse;
+    expect(parse('{"type":"error","source":"cli","message":"Error: Authentication failed. Please log in using /login or set a '
+      + 'valid FACTORY_API_KEY environment variable.","error_code":"auth_error","session_id":"71e58267-8ec1-4cd4-985a-516d90e258ad"}'))
+      .toEqual({
+        session: '71e58267-8ec1-4cd4-985a-516d90e258ad',
+        error: 'Error: Authentication failed. Please log in using /login or set a valid FACTORY_API_KEY environment variable.',
+      });
   });
 
   it('continues a session in a terminal the way each agent says', () => {
@@ -287,6 +341,9 @@ describe('agents', () => {
     expect(open('cursor')).toEqual(['--resume', 'S']);
     expect(open('opencode')).toEqual(['--session', 'S']);
     expect(open('kimi')).toEqual(['-r', 'S']);
+    expect(open('copilot')).toEqual(['--resume=S']);
+    expect(open('auggie')).toEqual(['--session', 'S']);
+    expect(open('qoder')).toEqual(['--resume=S']);
     expect(open('goose')).toEqual(['session', '-r', '--session-id', 'S']);
     expect(open('kiro')).toEqual(['chat', '--resume-id', 'S']);
   });
@@ -331,6 +388,120 @@ describe('agents', () => {
       const s = spec();
       const names = [...Object.keys(AGENT_PRESETS[id].env(s)), ...Object.keys(s.bridge.env)];
       for (const name of names) expect(name, id).not.toMatch(/KEY|PASSWORD|SECRET|TOKEN/i);
+    }
+  });
+});
+
+// What each CLI left when it ran headless and signed out, from real runs on Windows (paths and request ids replaced).
+const SIGNED_OUT: Array<[AgentPresetId, AgentExit]> = [
+  // Claude Code 2.1.346: the assistant line carries the failure as fields, the result line as text.
+  ['claude', {
+    code: 1, error: 'Not logged in \u00b7 Please run /login',
+    tail: '{"type":"assistant","message":{"content":[{"type":"text","text":"Not logged in \u00b7 Please run /login"}]},'
+      + '"session_id":"829993a8","error":"authentication_failed","is_api_error_message":true,"api_error":"no_credential"}\n'
+      + '{"type":"result","is_error":true,"api_error":"no_credential","result":"Not logged in \u00b7 Please run /login"}\n',
+  }],
+  // DeepSeek Harness, the sample the dsh preset was built from.
+  ['dsh', { code: 1, error: 'dsh: MISSING_CREDENTIAL: llm-deepseek: no API key', tail: '' }],
+  // Codex CLI 0.174 with an empty CODEX_HOME: five retries, then turn.failed.
+  ['codex', {
+    code: 1,
+    error: 'unexpected status 401 Unauthorized: Missing bearer or basic authentication in header, url: '
+      + 'https://api.openai.com/v1/responses, cf-ray: RAY, request id: REQ',
+    tail: '{"type":"turn.failed","error":{"message":"unexpected status 401 Unauthorized: Missing bearer or basic '
+      + 'authentication in header, url: https://api.openai.com/v1/responses, cf-ray: RAY, request id: REQ"}}\n'
+      + 'Reading additional input from stdin...\n',
+  }],
+  // Gemini CLI 0.74.0 exits 41.
+  ['gemini', {
+    code: 41,
+    error: 'Please set an Auth method in your C:\\Users\\me\\.gemini\\settings.json or specify one of the following '
+      + 'environment variables before running: GEMINI_API_KEY, GOOGLE_GENAI_USE_VERTEXAI, GOOGLE_GENAI_USE_GCA',
+    tail: '',
+  }],
+  // Qwen Code 0.30.3 says it on stdout only.
+  ['qwen', {
+    code: 1, error: null,
+    tail: '{"type":"result","subtype":"error_during_execution","session_id":"e2cbcb82","is_error":true,"num_turns":0,'
+      + '"error":{"message":"No auth type is selected. Please configure an auth type (e.g. via settings or `--auth-type`) '
+      + 'before running in non-interactive mode."}}\n',
+  }],
+  // Copilot CLI 1.0.128 says it on stderr.
+  ['copilot', {
+    code: 1, error: 'Error: No authentication information found.',
+    tail: '{"type":"result","sessionId":"8fa0957d","exitCode":1}\n\nError: No authentication information found.\n\n'
+      + 'To authenticate, you can use any of the following methods:\n  \u2022 Start \'copilot\' and run the \'/login\' command\n',
+  }],
+  // Auggie 1.2.3.
+  ['auggie', {
+    code: 1, error: 'No API key found for unknown.',
+    tail: '{"type":"session","version":3,"id":"191fbe39"}\n\nNo API key found for unknown.\n\nUse /login or set an API key '
+      + 'environment variable.\n',
+  }],
+  // Goose 1.63.0 with no provider: stdout only.
+  ['goose', { code: 1, error: null, tail: '\n  error: No provider configured. Run \'goose configure\' first.\n\n\n' }],
+  // The same on a console that ends lines with CRLF.
+  ['goose', { code: 1, error: null, tail: '  error: No provider configured. Run \'goose configure\' first.\r\n' }],
+  // Droid 1.35.0.
+  ['droid', {
+    code: 1,
+    error: 'Error: Authentication failed. Please log in using /login or set a valid FACTORY_API_KEY environment variable.',
+    tail: '{"type":"error","source":"cli","message":"Error: Authentication failed. Please log in using /login or set a valid '
+      + 'FACTORY_API_KEY environment variable.","error_code":"auth_error","session_id":"71e58267"}\n',
+  }],
+  // Qoder CLI 1.1.114 colours its stderr line.
+  ['qoder', {
+    code: 1, error: '\u001b[31mNot logged in \u00b7 Please run /login\u001b[0m',
+    tail: '\n\u001b[31mNot logged in \u00b7 Please run /login\u001b[0m\n',
+  }],
+];
+
+describe('signInNeeded', () => {
+  it('knows each agent\'s signed-out failure and says how to sign in', () => {
+    const how = Object.fromEntries(SIGNED_OUT.map(([id, exit]) => [id, signInNeeded(AGENT_PRESETS[id], exit)]));
+    expect(how).toEqual({
+      claude: { run: 'claude auth login' },
+      dsh: { app: true },
+      codex: { run: 'codex login' },
+      gemini: { open: 'gemini', type: null },
+      qwen: { open: 'qwen', type: null },
+      copilot: { run: 'copilot login' },
+      auggie: { run: 'auggie auth login' },
+      goose: { run: 'goose configure' },
+      droid: { open: 'droid', type: '/login' },
+      qoder: { run: 'qodercli login' },
+    });
+  });
+
+  it('takes a run that exited cleanly as signed in, whatever it printed', () => {
+    for (const [id, exit] of SIGNED_OUT) expect(signInNeeded(AGENT_PRESETS[id], { ...exit, code: 0 }), id).toBeNull();
+  });
+
+  it('knows Gemini CLI\'s authentication exit code without the text', () => {
+    expect(signInNeeded(AGENT_PRESETS.gemini, { code: 41, error: null, tail: '' })).toEqual({ open: 'gemini', type: null });
+    expect(signInNeeded(AGENT_PRESETS.gemini, { code: 1, error: 'quota', tail: '' })).toBeNull();
+  });
+
+  it('leaves other failures alone', () => {
+    const claude = AGENT_PRESETS.claude;
+    expect(signInNeeded(claude, { code: 1, error: 'API Error: 529 Overloaded', tail: '' })).toBeNull();
+    // The same words inside a tool result arrive escaped in the JSON, so they don't count.
+    const echoed = '{"type":"user","message":{"content":[{"type":"tool_result",'
+      + '"content":"{\\"api_error\\":\\"no_credential\\"}"}]}}\n';
+    expect(signInNeeded(claude, { code: 1, error: 'stopped', tail: echoed })).toBeNull();
+    expect(signInNeeded(AGENT_PRESETS.codex, {
+      code: 1, error: 'unexpected status 500 Internal Server Error', tail: '{"type":"turn.failed"}',
+    })).toBeNull();
+    expect(signInNeeded(AGENT_PRESETS.droid, {
+      code: 1, error: 'Error: rate limited', tail: '{"type":"error","error_code":"rate_limit"}',
+    })).toBeNull();
+  });
+
+  it('detects nothing for agents whose signed-out run wasn\'t seen, or that answer without signing in', () => {
+    const anything: AgentExit = { code: 1, error: 'Not logged in \u00b7 Please run /login', tail: 'No provider configured.' };
+    for (const id of ['opencode', 'cursor', 'kimi', 'kiro'] as const) {
+      expect(AGENT_PRESETS[id].signIn, id).toBeNull();
+      expect(signInNeeded(AGENT_PRESETS[id], anything), id).toBeNull();
     }
   });
 });
