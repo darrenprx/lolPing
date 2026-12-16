@@ -417,7 +417,7 @@ export const AGENT_PRESETS: Readonly<Record<AgentPresetId, AgentPreset>> = {
     configFile: noConfig,
     env: noEnv,
     parse: claudeParse,
-    openArgs: (id) => ['--resume', id],
+    openArgs: (id) => [`--resume=${id}`],
     signIn: { failed: errorSays(/^Not logged in \u00b7 Please run \/login/), how: { run: 'qodercli login' } },
   },
   kiro: {

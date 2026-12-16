@@ -343,7 +343,7 @@ describe('agents', () => {
     expect(open('kimi')).toEqual(['-r', 'S']);
     expect(open('copilot')).toEqual(['--resume=S']);
     expect(open('auggie')).toEqual(['--session', 'S']);
-    expect(open('qoder')).toEqual(['--resume', 'S']);
+    expect(open('qoder')).toEqual(['--resume=S']);
     expect(open('goose')).toEqual(['session', '-r', '--session-id', 'S']);
     expect(open('kiro')).toEqual(['chat', '--resume-id', 'S']);
   });
