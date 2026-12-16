@@ -172,6 +172,12 @@ export class AnimSync extends EventEmitter {
       const { a } = result;
       const keep = run.underPressure ? new Set(this.pending.keys()) : this.keepSet();
       keep.delete(a); // its own put may still find no room for it
+      // A prefetch with no room waits parked for a placement or free space: no write, no retry counted.
+      if (!run.underPressure && !this.deps.cache.roomFor(result.bytes.length, keep)) {
+        this.finish(run, 'cancelled');
+        return null;
+      }
+      const failedBefore = this.deps.cache.failedWrites;
       this.pending.set(a, (this.pending.get(a) ?? 0) + 1);
       let stored: boolean;
       try {
@@ -181,10 +187,12 @@ export class AnimSync extends EventEmitter {
         if (left > 0) this.pending.set(a, left);
         else this.pending.delete(a);
       }
-      if (!stored) this.diskBackoffUntil = this.deps.now() + ANIM_DISK_BACKOFF_MS;
+      // Only the disk refusing backs off; a put that evicted itself found no room, like the check above.
+      const diskError = this.deps.cache.failedWrites > failedBefore;
+      if (diskError) this.diskBackoffUntil = this.deps.now() + ANIM_DISK_BACKOFF_MS;
       if (!this.current(run)) return null;
       if (!stored) {
-        this.finish(run, 'failed');
+        this.finish(run, diskError || run.underPressure ? 'failed' : 'cancelled');
         return null;
       }
     }

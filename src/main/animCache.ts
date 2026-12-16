@@ -26,6 +26,7 @@ export class AnimCache {
   private entries = new Map<string, Entry>();
   /** Set after the first write failure, so the log says so once: originals stay unavailable and the still keeps showing. */
   private broken = false;
+  private diskFailures = 0;
   /** Puts and sweeps run one at a time: they share tmp names and evict from a snapshot of the index. */
   private queue: Promise<unknown> = Promise.resolve();
   private tmpSeq = 0;
@@ -76,6 +77,11 @@ export class AnimCache {
     await this.evict(new Set());
   }
 
+  /** Puts the disk refused so far; a put that only found no room doesn't count. */
+  get failedWrites(): number {
+    return this.diskFailures;
+  }
+
   /** Full path of the cached original, or null when there is none. */
   fileOf(a: string): string | null {
     const e = this.entries.get(a);
@@ -119,6 +125,7 @@ export class AnimCache {
       await renameWithRetry(tmp, join(this.dir, `${a}.${fmt}`));
     } catch (err) {
       await rm(tmp, { force: true }).catch(() => undefined);
+      this.diskFailures++;
       if (!this.broken) {
         this.broken = true;
         console.warn('[emotes] animated original cache unavailable:', (err as Error).message);

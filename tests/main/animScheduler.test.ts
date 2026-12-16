@@ -140,6 +140,24 @@ describe('AnimScheduler', () => {
     expect(names(s.next(false))).toEqual(['b:b1']);
   });
 
+  it('spends a placement once its job binds or finds none, so only a new placement asks again', () => {
+    const { s, fin } = setup();
+    s.update(peers(['a', ['a1', 'a2']]));
+    s.placed('a', 'a1');
+    expect(names(s.next(true))).toEqual(['a:a1']);
+    fin('a', 'a1', 'bound');
+    s.unbind('a', 'a1'); // its original was evicted
+    expect(s.next(true)).toEqual([]);
+    s.placed('a', 'a1');
+    expect(names(s.next(true))).toEqual(['a:a1']);
+
+    s.placed('a', 'a2');
+    fin('a', 'a1', 'bound');
+    expect(names(s.next(true))).toEqual(['a:a2']);
+    fin('a', 'a2', 'none');
+    expect(names(s.next(false))).toEqual([]);
+  });
+
   it('remembers a placement for a hash the member announces later', () => {
     const { s, fin } = setup();
     s.update(peers(['a', ['a1']]));

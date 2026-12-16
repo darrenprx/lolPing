@@ -183,7 +183,54 @@ describe('AnimSync', () => {
     expect(calls).toHaveLength(3); // still full: P1's comes back only when they place it
   });
 
-  it('never evicts an original whose write is queued behind another put', async () => {
+  it('never refetches an original a placement evicted until it is placed again', async () => {
+    sync.stop();
+    make({ maxBytes: ANIM_MAX_BYTES * 10, maxFiles: 2 });
+    peers = [peer(P1, [H(1)]), peer(P2, [H(2)]), peer(P3, [H(3)])];
+    sync.placed(P1, H(1));
+    sync.placed(P2, H(2));
+    expect(calls.map((c) => c.o.req.to)).toEqual([P1, P2]);
+    calls[0].resolve(got(A(1)));
+    await vi.waitFor(() => expect(ready).toHaveLength(1));
+    clock += 10;
+    calls[1].resolve(got(A(2)));
+    await vi.waitFor(() => expect(ready).toHaveLength(2));
+
+    clock += 10;
+    sync.placed(P3, H(3));
+    calls[2].resolve(got(A(3))); // evicts A(1), whose placement was already spent
+    await vi.waitFor(() => expect(ready).toHaveLength(3));
+    expect(sync.originalUrl(P1, H(1))).toBeNull();
+    for (let i = 0; i < 5; i++) {
+      clock += ANIM_TICK_MS;
+      sync.tick();
+    }
+    expect(calls).toHaveLength(3);
+  });
+
+  it('drops a prefetched original that no longer fits without writing it', async () => {
+    sync.stop();
+    make({ maxBytes: ANIM_MAX_BYTES * 10, maxFiles: 2 });
+    const put = vi.spyOn(cache, 'put');
+    peers = [peer(P1, [H(1)]), peer(P2, [H(2)])];
+    sync.tick();
+    calls[0].resolve(got(A(1)));
+    await vi.waitFor(() => expect(ready).toHaveLength(1));
+    peers = [peer(P1, [H(1)]), peer(P2, [H(2)]), peer(P3, [H(3)])];
+    sync.tick(); // P2's fetch still runs; P3 takes the free slot while there is room
+    calls[2].resolve(got(A(3)));
+    await vi.waitFor(() => expect(ready).toHaveLength(2));
+
+    calls[1].resolve(got(A(2))); // two bound originals fill the cap now
+    await flush();
+    await cache.present();
+    expect(put.mock.calls.map((c) => c[0])).toEqual([A(1), A(3)]);
+    expect(sync.originalUrl(P2, H(2))).toBeNull();
+    sync.tick();
+    expect(calls).toHaveLength(3); // parked, not retried
+  });
+
+  it('parks a prefetch that finds no room, with no back-off and no retry wait', async () => {
     sync.stop();
     make({ maxBytes: ANIM_MAX_BYTES * 10, maxFiles: 2 });
     peers = [peer(P1, [H(1)])];
@@ -205,6 +252,14 @@ describe('AnimSync', () => {
     expect(sync.originalUrl(P1, H(1))).toBe(originalAnimUrl(A(1)));
     expect(sync.originalUrl(P2, H(2))).toBeNull(); // no room beside the two kept ones
     expect(ready.map((r) => r[0])).toEqual([P1, P3]);
+    sync.tick();
+    expect(calls).toHaveLength(3); // parked while the cache is full
+
+    sync.memberGone(P3); // frees room: the parked prefetch starts at once, same clock
+    peers = [peer(P1, [H(1)]), peer(P2, [H(2)])];
+    sync.tick();
+    expect(calls).toHaveLength(4);
+    expect(calls[3].o.req).toMatchObject({ to: P2, h: H(2) });
   });
 
   it.each([

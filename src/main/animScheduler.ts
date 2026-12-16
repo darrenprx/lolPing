@@ -64,6 +64,8 @@ export class AnimScheduler {
     this.inFlight.delete(job.id);
     if (entry.orphan) return;
     const key = keyOf(job.peer, job.hash);
+    // A placement is spent once its job settles: only a new placement asks again after an unbind.
+    if (outcome === 'bound' || outcome === 'none') this.wanted.delete(key);
     if (outcome === 'bound') {
       this.boundKeys.add(key);
       this.failures.delete(key);

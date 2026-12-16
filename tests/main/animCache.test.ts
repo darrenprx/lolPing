@@ -143,7 +143,15 @@ describe('AnimCache', () => {
     expect(await broken.put(HASH(2), 'webp', bytesOf(100), NONE)).toBe(false);
     expect(warn).toHaveBeenCalledTimes(1);
     expect(broken.fileOf(HASH(1))).toBeNull();
+    expect(broken.failedWrites).toBe(2);
     warn.mockRestore();
+  });
+
+  it('counts a put that found no room apart from a disk failure', async () => {
+    const keep = new Set([HASH(1), HASH(2), HASH(3)]);
+    for (let n = 1; n <= 3; n++) await cache.put(HASH(n), 'gif', bytesOf(100), NONE);
+    expect(await cache.put(HASH(4), 'gif', bytesOf(100), keep)).toBe(false); // evicts itself
+    expect(cache.failedWrites).toBe(0);
   });
 
   it('lets concurrent puts of the same original both succeed without a warning', async () => {
