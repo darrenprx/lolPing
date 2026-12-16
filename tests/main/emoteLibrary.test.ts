@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { resolveEmoteFile } from '../../src/main/appProtocol';
-import { EmoteLibrary, emoteFileFrom, resolveEmoteArt } from '../../src/main/emoteLibrary';
-import { customAnimUrl, customStillUrl, type CustomEmote, type EmoteFile } from '../../src/shared/emotes';
+import { EmoteLibrary, emoteFileFrom, readOriginal, resolveEmoteArt } from '../../src/main/emoteLibrary';
+import { ANIM_MAX_BYTES, customAnimUrl, customStillUrl, type CustomEmote, type EmoteFile } from '../../src/shared/emotes';
 
 vi.mock('electron', () => ({ net: {}, protocol: {} }));
 
@@ -391,5 +391,52 @@ describe('resolveEmoteArt with the cache', () => {
 
   it('keeps the placeholder for a malformed ref', () => {
     expect(resolveEmoteArt('nope', [], true, () => true)).toEqual({ kind: 'placeholder' });
+  });
+});
+
+describe('readOriginal', () => {
+  const H = 'ab'.repeat(16);
+  const folder = (): string => {
+    const dir = join(tempDir(), 'emotes');
+    mkdirSync(dir);
+    return dir;
+  };
+
+  it('reads a library original with the format its name and bytes agree on', async () => {
+    const dir = folder();
+    const g = gif();
+    writeFileSync(join(dir, `${H}.anim.gif`), g);
+    expect(await readOriginal(dir, H)).toEqual({ bytes: Buffer.from(g), fmt: 'gif' });
+    const w = webpAnim();
+    const H2 = 'cd'.repeat(16);
+    writeFileSync(join(dir, `${H2}.anim.webp`), w);
+    expect(await readOriginal(dir, H2)).toEqual({ bytes: Buffer.from(w), fmt: 'webp' });
+  });
+
+  it('answers null for a hash that is no hash, without reading outside the folder', async () => {
+    const dir = folder();
+    writeFileSync(join(dir, '..', 'evil.anim.gif'), gif());
+    writeFileSync(join(dir, `${H.toUpperCase()}.anim.gif`), gif());
+    for (const bad of ['../evil', H.toUpperCase(), `${H}0`, '', `${H.slice(0, 31)}/`]) {
+      expect(await readOriginal(dir, bad), bad).toBeNull();
+    }
+  });
+
+  it('answers null when there is no original, only a still, or bytes that do not match the name', async () => {
+    const dir = folder();
+    expect(await readOriginal(dir, H)).toBeNull();
+    writeFileSync(join(dir, `${H}.webp`), still());
+    expect(await readOriginal(dir, H)).toBeNull();
+    writeFileSync(join(dir, `${H}.anim.webp`), gif());
+    expect(await readOriginal(dir, H)).toBeNull();
+    expect(await readOriginal(join(dir, 'missing'), H)).toBeNull();
+  });
+
+  it('answers null for an original that fails the import checks', async () => {
+    const dir = folder();
+    writeFileSync(join(dir, `${H}.anim.gif`), gif(200, 200, ANIM_MAX_BYTES + 1));
+    expect(await readOriginal(dir, H)).toBeNull();
+    writeFileSync(join(dir, `${H}.anim.gif`), gif(2000, 200));
+    expect(await readOriginal(dir, H)).toBeNull();
   });
 });
