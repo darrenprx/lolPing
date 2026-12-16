@@ -4,31 +4,44 @@ import { ANIM_RETRY_MS, AnimScheduler, type Job } from '../../src/main/animSched
 function setup() {
   let t = 1000;
   const s = new AnimScheduler(() => t);
-  return { s, advance: (ms: number) => { t += ms; } };
+  const live = new Map<string, Job>();
+  const next = s.next.bind(s);
+  s.next = (full) => {
+    const jobs = next(full);
+    for (const j of jobs) live.set(`${j.peer}/${j.hash}`, j);
+    return jobs;
+  };
+  // Settles the latest job started for (peer, hash), as the coordinator would with the one it got.
+  const fin = (peer: string, hash: string, outcome: Parameters<AnimScheduler['done']>[1]) => {
+    const j = live.get(`${peer}/${hash}`);
+    if (j) s.done(j, outcome);
+  };
+  return { s, fin, live, advance: (ms: number) => { t += ms; } };
 }
 
 const peers = (...entries: [string, string[]][]) => entries.map(([peer, em]) => ({ peer, em }));
 const names = (jobs: Job[]) => jobs.map((j) => `${j.peer}:${j.hash}`);
+const bare = (jobs: Job[]) => jobs.map(({ peer, hash }) => ({ peer, hash }));
 
 describe('AnimScheduler', () => {
   it('starts at most two jobs, one per member', () => {
-    const { s } = setup();
+    const { s, fin } = setup();
     s.update(peers(['a', ['a1', 'a2']], ['b', ['b1']], ['c', ['c1']]));
     expect(names(s.next(false))).toEqual(['a:a1', 'b:b1']);
     expect(s.next(false)).toEqual([]);
-    s.done({ peer: 'a', hash: 'a1' }, 'bound');
+    fin('a', 'a1', 'bound');
     expect(names(s.next(false))).toEqual(['a:a2']);
   });
 
   it('keeps one per member even when a free slot is left', () => {
-    const { s } = setup();
+    const { s, fin } = setup();
     s.update(peers(['a', ['a1', 'a2']]));
     expect(names(s.next(false))).toEqual(['a:a1']);
     expect(s.next(false)).toEqual([]);
   });
 
   it('fetches the most recent placer first, then em order', () => {
-    const { s } = setup();
+    const { s, fin } = setup();
     s.update(peers(['a', ['a1']], ['b', ['b1', 'b2']], ['c', ['c1']]));
     s.placed('c', 'c1');
     s.placed('b', 'b2');
@@ -36,7 +49,7 @@ describe('AnimScheduler', () => {
   });
 
   it('breaks recency ties by call order when placements share a millisecond', () => {
-    const { s } = setup();
+    const { s, fin } = setup();
     s.update(peers(['a', ['a1']], ['b', ['b1']], ['c', ['c1']]));
     s.placed('b', 'b1');
     s.placed('a', 'a1');
@@ -44,7 +57,7 @@ describe('AnimScheduler', () => {
   });
 
   it('prefers a later placement over an earlier one', () => {
-    const { s, advance } = setup();
+    const { s, fin, advance } = setup();
     s.update(peers(['a', ['a1']], ['b', ['b1']], ['c', ['c1']]));
     s.placed('c', 'c1');
     advance(5);
@@ -53,52 +66,52 @@ describe('AnimScheduler', () => {
   });
 
   it('retries a failure after 10 s and 60 s, then never again this session', () => {
-    const { s, advance } = setup();
+    const { s, fin, advance } = setup();
     const job = { peer: 'a', hash: 'a1' };
     s.update(peers(['a', ['a1']]));
-    expect(s.next(false)).toEqual([job]);
-    s.done(job, 'failed');
+    expect(bare(s.next(false))).toEqual([job]);
+    fin('a', 'a1', 'failed');
     advance(ANIM_RETRY_MS[0] - 1);
     expect(s.next(false)).toEqual([]);
     advance(1);
-    expect(s.next(false)).toEqual([job]);
-    s.done(job, 'failed');
+    expect(bare(s.next(false))).toEqual([job]);
+    fin('a', 'a1', 'failed');
     advance(ANIM_RETRY_MS[1] - 1);
     expect(s.next(false)).toEqual([]);
     advance(1);
-    expect(s.next(false)).toEqual([job]);
-    s.done(job, 'failed');
+    expect(bare(s.next(false))).toEqual([job]);
+    fin('a', 'a1', 'failed');
     advance(10 * 60_000);
     expect(s.next(false)).toEqual([]);
   });
 
   it('measures a retry wait from the done call, not from the start', () => {
-    const { s, advance } = setup();
+    const { s, fin, advance } = setup();
     const job = { peer: 'a', hash: 'a1' };
     s.update(peers(['a', ['a1']]));
     s.next(false);
     advance(30_000);
-    s.done(job, 'failed');
+    fin('a', 'a1', 'failed');
     advance(ANIM_RETRY_MS[0] - 1);
     expect(s.next(false)).toEqual([]);
     advance(1);
-    expect(s.next(false)).toEqual([job]);
+    expect(bare(s.next(false))).toEqual([job]);
   });
 
   it('lets other hashes of the member go ahead while one waits to retry', () => {
-    const { s } = setup();
+    const { s, fin } = setup();
     s.update(peers(['a', ['a1', 'a2']]));
     s.next(false);
-    s.done({ peer: 'a', hash: 'a1' }, 'failed');
+    fin('a', 'a1', 'failed');
     expect(names(s.next(false))).toEqual(['a:a2']);
   });
 
   it('never asks again after none or bound', () => {
-    const { s, advance } = setup();
+    const { s, fin, advance } = setup();
     s.update(peers(['a', ['a1']], ['b', ['b1']]));
     s.next(false);
-    s.done({ peer: 'a', hash: 'a1' }, 'none');
-    s.done({ peer: 'b', hash: 'b1' }, 'bound');
+    fin('a', 'a1', 'none');
+    fin('b', 'b1', 'bound');
     advance(10 * 60_000);
     expect(s.next(false)).toEqual([]);
     expect(s.bound('b', 'b1')).toBe(true);
@@ -106,20 +119,20 @@ describe('AnimScheduler', () => {
   });
 
   it('hands a cancelled job out again at once, however many times it is cancelled', () => {
-    const { s } = setup();
+    const { s, fin } = setup();
     const job = { peer: 'a', hash: 'a1' };
     s.update(peers(['a', ['a1']]));
     for (let i = 0; i < 3; i++) {
-      expect(s.next(false)).toEqual([job]);
-      s.done(job, 'cancelled');
+      expect(bare(s.next(false))).toEqual([job]);
+      fin('a', 'a1', 'cancelled');
     }
-    expect(s.next(false)).toEqual([job]);
-    s.done(job, 'failed');
+    expect(bare(s.next(false))).toEqual([job]);
+    fin('a', 'a1', 'failed');
     expect(s.next(false)).toEqual([]);
   });
 
   it('with a full cache starts only jobs a placement asked for', () => {
-    const { s } = setup();
+    const { s, fin } = setup();
     s.update(peers(['a', ['a1', 'a2']], ['b', ['b1']]));
     expect(s.next(true)).toEqual([]);
     s.placed('a', 'a2');
@@ -128,7 +141,7 @@ describe('AnimScheduler', () => {
   });
 
   it('remembers a placement for a hash the member announces later', () => {
-    const { s } = setup();
+    const { s, fin } = setup();
     s.update(peers(['a', ['a1']]));
     s.placed('a', 'a2');
     expect(s.next(true)).toEqual([]);
@@ -137,14 +150,14 @@ describe('AnimScheduler', () => {
   });
 
   it('forgets queued work for a member update leaves out, but not their bindings', () => {
-    const { s } = setup();
+    const { s, fin } = setup();
     s.update(peers(['a', ['a1', 'a2']], ['b', ['b1']]));
     s.next(false);
-    s.done({ peer: 'a', hash: 'a1' }, 'bound');
-    s.done({ peer: 'b', hash: 'b1' }, 'cancelled');
+    fin('a', 'a1', 'bound');
+    fin('b', 'b1', 'cancelled');
     s.update(peers(['b', ['b1']]));
     expect(names(s.next(false))).toEqual(['b:b1']);
-    s.done({ peer: 'b', hash: 'b1' }, 'bound');
+    fin('b', 'b1', 'bound');
     expect(s.next(false)).toEqual([]);
     expect(s.bound('a', 'a1')).toBe(true);
     s.update(peers(['a', ['a1', 'a2']]));
@@ -152,20 +165,20 @@ describe('AnimScheduler', () => {
   });
 
   it('keeps a job in flight after its member leaves the list until it is done', () => {
-    const { s } = setup();
+    const { s, fin } = setup();
     s.update(peers(['a', ['a1']], ['b', ['b1']], ['c', ['c1']]));
     s.next(false);
     s.update(peers(['c', ['c1']]));
     expect(s.next(false)).toEqual([]);
-    s.done({ peer: 'a', hash: 'a1' }, 'cancelled');
+    fin('a', 'a1', 'cancelled');
     expect(names(s.next(false))).toEqual(['c:c1']);
   });
 
   it('fetches again after unbind', () => {
-    const { s } = setup();
+    const { s, fin } = setup();
     s.update(peers(['a', ['a1']]));
     s.next(false);
-    s.done({ peer: 'a', hash: 'a1' }, 'bound');
+    fin('a', 'a1', 'bound');
     expect(s.next(false)).toEqual([]);
     s.unbind('a', 'a1');
     expect(s.bound('a', 'a1')).toBe(false);
@@ -173,14 +186,14 @@ describe('AnimScheduler', () => {
   });
 
   it('forgets everything about a member on memberGone and everything on reset', () => {
-    const { s } = setup();
+    const { s, fin } = setup();
     s.update(peers(['a', ['a1']], ['b', ['b1']]));
     s.next(false);
-    s.done({ peer: 'a', hash: 'a1' }, 'none');
-    s.done({ peer: 'b', hash: 'b1' }, 'bound');
+    fin('a', 'a1', 'none');
+    fin('b', 'b1', 'bound');
     s.memberGone('a');
     expect(names(s.next(false))).toEqual(['a:a1']);
-    s.done({ peer: 'a', hash: 'a1' }, 'bound');
+    fin('a', 'a1', 'bound');
     s.memberGone('b');
     expect(s.bound('b', 'b1')).toBe(false);
     expect(names(s.next(false))).toEqual(['b:b1']);
@@ -192,13 +205,54 @@ describe('AnimScheduler', () => {
   });
 
   it('forgets retries and recency on memberGone', () => {
-    const { s } = setup();
+    const { s, fin } = setup();
     s.update(peers(['a', ['a1']], ['b', ['b1']]));
     s.placed('b', 'b1');
     s.next(false);
-    s.done({ peer: 'b', hash: 'b1' }, 'failed');
+    fin('b', 'b1', 'failed');
     s.memberGone('b');
-    s.done({ peer: 'a', hash: 'a1' }, 'bound');
+    fin('a', 'a1', 'bound');
     expect(names(s.next(false))).toEqual(['b:b1']);
+  });
+
+  it.each(['bound', 'none', 'failed'] as const)(
+    'leaves no state when a %s result arrives after its member was forgotten',
+    (outcome) => {
+      const { s, advance } = setup();
+      s.update(peers(['a', ['a1']]));
+      const [old] = s.next(false);
+      s.memberGone('a');
+      s.done(old, outcome);
+      expect(s.bound('a', 'a1')).toBe(false);
+      advance(1);
+      expect(names(s.next(false))).toEqual(['a:a1']);
+    },
+  );
+
+  it('starts a returning member while the old fetch runs and is not freed by its late done', () => {
+    const { s } = setup();
+    s.update(peers(['a', ['a1']]));
+    const [old] = s.next(false);
+    s.memberGone('a');
+    const [fresh] = s.next(false);
+    expect(names([fresh])).toEqual(['a:a1']);
+    s.done(old, 'bound');
+    expect(s.bound('a', 'a1')).toBe(false);
+    expect(s.next(false)).toEqual([]);
+    s.done(fresh, 'bound');
+    expect(s.bound('a', 'a1')).toBe(true);
+  });
+
+  it('ignores the result of a fetch started before reset, even after the same member rejoins', () => {
+    const { s } = setup();
+    s.update(peers(['a', ['a1']]));
+    const [old] = s.next(false);
+    s.reset();
+    s.update(peers(['a', ['a1']]));
+    const [fresh] = s.next(false);
+    s.done(old, 'none');
+    expect(s.next(false)).toEqual([]);
+    s.done(fresh, 'failed');
+    expect(s.bound('a', 'a1')).toBe(false);
   });
 });

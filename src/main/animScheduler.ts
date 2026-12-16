@@ -3,7 +3,8 @@
 export const ANIM_IN_FLIGHT_MAX = 2;
 export const ANIM_RETRY_MS = [10_000, 60_000] as const;
 
-export type Job = { peer: string; hash: string };
+/** `id` ties a result to the exact fetch that started it; `done` ignores any other. */
+export type Job = { readonly peer: string; readonly hash: string; readonly id: number };
 /** 'cancelled' is the coordinator's own abort: the job goes back in line with no retry counted. */
 export type Outcome = 'bound' | 'none' | 'failed' | 'cancelled';
 
@@ -13,7 +14,9 @@ const keyOf = (peer: string, hash: string): string => `${peer}\n${hash}`;
 
 export class AnimScheduler {
   private members: Member[] = [];
-  private readonly inFlight = new Map<string, Job>();
+  // Orphans are fetches whose member left; they hold a slot until done but never settle anything.
+  private readonly inFlight = new Map<number, { job: Job; orphan: boolean }>();
+  private nextId = 0;
   private readonly boundKeys = new Set<string>();
   private readonly finalKeys = new Set<string>();
   private readonly failures = new Map<string, number>();
@@ -48,17 +51,19 @@ export class AnimScheduler {
       const t = this.now();
       const hash = m.em.find((h) => this.fetchable(m.peer, h, t, cacheFull));
       if (hash === undefined) continue;
-      const job = { peer: m.peer, hash };
-      this.inFlight.set(keyOf(m.peer, hash), job);
+      const job = { peer: m.peer, hash, id: this.nextId++ };
+      this.inFlight.set(job.id, { job, orphan: false });
       started.push(job);
     }
     return started;
   }
 
   done(job: Job, outcome: Outcome): void {
+    const entry = this.inFlight.get(job.id);
+    if (!entry) return;
+    this.inFlight.delete(job.id);
+    if (entry.orphan) return;
     const key = keyOf(job.peer, job.hash);
-    // A job from before memberGone/reset must not bring state back.
-    if (!this.inFlight.delete(key)) return;
     if (outcome === 'bound') {
       this.boundKeys.add(key);
       this.failures.delete(key);
@@ -94,6 +99,7 @@ export class AnimScheduler {
       for (const k of map.keys()) if (k.startsWith(prefix)) map.delete(k);
     }
     this.recency.delete(peer);
+    for (const e of this.inFlight.values()) if (e.job.peer === peer) e.orphan = true;
   }
 
   reset(): void {
@@ -112,22 +118,26 @@ export class AnimScheduler {
     const placed = this.members.filter((m) => this.recency.has(m.peer));
     const rest = this.members.filter((m) => !this.recency.has(m.peer));
     placed.sort((a, b) => {
-      const ra = this.recency.get(a.peer);
-      const rb = this.recency.get(b.peer);
-      if (!ra || !rb) return 0;
+      const ra = this.recency.get(a.peer) ?? { at: 0, seq: 0 };
+      const rb = this.recency.get(b.peer) ?? { at: 0, seq: 0 };
       return rb.at - ra.at || rb.seq - ra.seq;
     });
     return [...placed, ...rest];
   }
 
   private memberBusy(peer: string): boolean {
-    for (const job of this.inFlight.values()) if (job.peer === peer) return true;
+    for (const e of this.inFlight.values()) if (!e.orphan && e.job.peer === peer) return true;
+    return false;
+  }
+
+  private running(key: string): boolean {
+    for (const e of this.inFlight.values()) if (!e.orphan && keyOf(e.job.peer, e.job.hash) === key) return true;
     return false;
   }
 
   private fetchable(peer: string, hash: string, t: number, cacheFull: boolean): boolean {
     const key = keyOf(peer, hash);
-    if (this.boundKeys.has(key) || this.finalKeys.has(key) || this.inFlight.has(key)) return false;
+    if (this.boundKeys.has(key) || this.finalKeys.has(key) || this.running(key)) return false;
     if (cacheFull && !this.wanted.has(key)) return false;
     return t >= (this.retryAt.get(key) ?? 0);
   }
