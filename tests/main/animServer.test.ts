@@ -301,21 +301,21 @@ describe('AnimServer', () => {
     expect(c.frames).toEqual([]);
   });
 
-  it('stops sending once a member is over budget, and refuses their next request', async () => {
+  it('sends nothing, not a cut-off original, when the whole original would go over the address budget', async () => {
     const bytes = original(3 * ANIM_DATA_BYTES);
-    const w = world({ originals: new Map([[H, { bytes, fmt: 'gif' }]]) });
-    // A request costs a frame, then two data frames fit before the budget is reached.
-    const server = serve(w, { budgetBytes: 2 * ANIM_DATA_BYTES + 1 });
+    const w = world({ members: { [LOOPBACK]: [FRIEND, OTHER] }, originals: new Map([[H, { bytes, fmt: 'gif' }]]) });
+    // The first request and its original take 4 frames of 6; a second member at the same address would need 4 more.
+    const server = serve(w, { budgetBytes: 6 * ANIM_DATA_BYTES });
     await server.start();
     const first = await client(server);
     first.ask(request());
     await first.closed;
-    expect(first.frames.slice(1).map((d) => d.length)).toEqual([ANIM_DATA_BYTES, ANIM_DATA_BYTES]);
+    expect(first.frames.slice(1).map((d) => d.length)).toEqual([ANIM_DATA_BYTES, ANIM_DATA_BYTES, ANIM_DATA_BYTES]);
 
     const second = await client(server);
-    second.ask(request());
+    second.ask(request({ from: OTHER, n: nonce(60) }));
     await second.closed;
-    expect(second.frames).toEqual([]);
+    expect(second.frames).toEqual([]); // no header: the receiver reads it as a refusal, not a failed fetch
   });
 
   it('charges each request, so a member who only reads headers runs out', async () => {

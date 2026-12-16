@@ -216,6 +216,9 @@ export class AnimServer {
     const found = await this.deps.original(req.h);
     if (this.endedAfterWait(c, key)) return;
     const orig = found && found.bytes.length > 0 && found.bytes.length <= ANIM_MAX_BYTES ? found : null;
+    // The whole original is charged before the header: one that won't fit ends with no byte sent, which the receiver
+    // reads as a refusal to retry later, not as a broken transfer that counts toward giving up on the image.
+    if (orig && !this.gate.reserve(c.ip, orig.bytes.length)) return this.finish(c);
     const unsigned: UnsignedHeader = orig
       ? { h: req.h, a: await sha256Hex(orig.bytes), size: orig.bytes.length, fmt: orig.fmt }
       : { h: req.h, none: true };
@@ -226,7 +229,6 @@ export class AnimServer {
       for (let at = 0; at < orig.bytes.length; at += ANIM_DATA_BYTES) {
         const part = orig.bytes.subarray(at, at + ANIM_DATA_BYTES);
         if (this.endedAfterWait(c, key)) return;
-        if (!this.gate.spend(c.ip, part.length)) return this.finish(c);
         if (!(await this.send(c, key, part))) return;
       }
     }

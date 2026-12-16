@@ -42,16 +42,30 @@ export class ServeGate {
     return true;
   }
 
+  /** Records a whole original of `bytes` for `ip` before any of it is sent; false, recording nothing, if it won't fit. */
+  reserve(ip: string, bytes: number): boolean {
+    if (this.used(ip) + bytes > this.budget) return false;
+    const list = this.spent.get(ip) ?? [];
+    list.push({ t: this.now(), n: bytes });
+    this.spent.set(ip, list);
+    return true;
+  }
+
   overBudget(ip: string): boolean {
+    return this.used(ip) >= this.budget;
+  }
+
+  /** Bytes sent to `ip` within the window, dropping older entries. */
+  private used(ip: string): number {
     const list = this.spent.get(ip);
-    if (!list) return false;
+    if (!list) return 0;
     const since = this.now() - SERVE_WINDOW_MS;
     const live = list.filter((e) => e.t > since);
     if (!live.length) {
       this.spent.delete(ip);
-      return false;
+      return 0;
     }
     this.spent.set(ip, live);
-    return live.reduce((sum, e) => sum + e.n, 0) >= this.budget;
+    return live.reduce((sum, e) => sum + e.n, 0);
   }
 }

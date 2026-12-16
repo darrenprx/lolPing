@@ -55,6 +55,26 @@ describe('ServeGate', () => {
     expect(gate.overBudget(A)).toBe(false);
   });
 
+  it('reserves a whole original only when all of it fits, and records nothing when it does not', () => {
+    let t = 0;
+    const gate = new ServeGate(() => t);
+    expect(gate.spend(A, 40 * MB)).toBe(true);
+    expect(gate.reserve(A, 5 * MB)).toBe(true); // 45 MB
+    expect(gate.reserve(A, 5 * MB)).toBe(true); // exactly 50 MB
+    expect(gate.reserve(A, 1)).toBe(false);
+    expect(gate.reserve(B, 5 * MB)).toBe(true);
+    t += SERVE_WINDOW_MS;
+    expect(gate.reserve(A, 5 * MB)).toBe(true);
+  });
+
+  it('refuses a reservation that would cross the budget even while the address is under it', () => {
+    const gate = new ServeGate(() => 0);
+    expect(gate.spend(A, 48 * MB)).toBe(true);
+    expect(gate.reserve(A, 5 * MB)).toBe(false);
+    expect(gate.overBudget(A)).toBe(false); // the refusal took nothing, so a smaller original still fits
+    expect(gate.reserve(A, 2 * MB)).toBe(true);
+  });
+
   it('takes a smaller budget for tests', () => {
     const gate = new ServeGate(() => 0, 100);
     expect(gate.spend(A, 99)).toBe(true);

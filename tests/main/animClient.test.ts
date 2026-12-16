@@ -182,6 +182,26 @@ describe('fetchOriginal', () => {
     expect(await get(cut.port)).toEqual({ kind: 'failed' });
   });
 
+  it('reports refused, not failed, when the original would go over the budget of our address', async () => {
+    const bytes = gif(3 * ANIM_DATA_BYTES);
+    const deps: AnimServerDeps = {
+      now: Date.now,
+      key: () => key,
+      selfId: () => OWNER,
+      membersAt: () => [FRIEND],
+      announced: () => [H],
+      original: async () => ({ bytes, fmt: 'gif' }),
+      sign: (b) => signBody(owner, b),
+    };
+    // Room for one request and its original, and a second request, but not a second original.
+    const server = new AnimServer(deps, { host: LOOPBACK, port: 0, budgetBytes: 6 * ANIM_DATA_BYTES });
+    animServers.push(server);
+    expect(await server.start()).toBe(true);
+    const port = server.port ?? 0;
+    expect((await get(port)).kind).toBe('got');
+    expect(await get(port, { req: req({ n: nonce(8) }) })).toEqual({ kind: 'refused' });
+  });
+
   it('reports refused when an owner at capacity closes before sending a byte', async () => {
     let accepted = 0;
     const deps: AnimServerDeps = {
