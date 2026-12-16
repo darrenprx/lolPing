@@ -5,39 +5,30 @@
 </p>
 
 <p align="center">
-  League of Legends pings and emotes for your whole desktop, on Windows and macOS, and experimentally on Linux.<br>
+  League of Legends pings and emotes for your whole desktop, on Windows and macOS, and experimentally on Linux (X11 and Wayland).<br>
   Hold <b>Alt</b> (<b>⌥ Option</b> on a Mac), drag, and let go on a ping. The animation pops and the sound plays on top of any app, on any monitor.<br>
   Hold <b>Ctrl</b> (<b>⌃ Control</b> on a Mac) and drag for the emote wheel: League's emotes, or your own images.<br>
+  Join a room and friends see your pings on their own screens, on the same network or over the internet.<br>
   Turn on the AI teammate and ping anything with <b>Win</b> (<b>⌘</b>) to have a model or a coding agent answer at that spot.
 </p>
 
 <p align="center">
   <a href="https://github.com/darrenprx/lolPing/releases/latest"><b>Download for Windows</b></a> ·
   <a href="https://github.com/darrenprx/lolPing/releases/latest"><b>Download for Mac</b></a> (Apple Silicon, experimental) ·
-  <a href="https://github.com/darrenprx/lolPing/releases/latest"><b>Download for Linux</b></a> (x64, experimental)
+  <a href="https://github.com/darrenprx/lolPing/releases/latest"><b>Download for Linux</b></a> (x64, X11 and Wayland, experimental)
 </p>
 
 <p align="center">
   <a href="https://github.com/darrenprx/lolPing/actions/workflows/ci.yml"><img src="https://github.com/darrenprx/lolPing/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="https://github.com/darrenprx/lolPing/releases/latest"><img src="https://img.shields.io/github/v/release/darrenprx/lolPing" alt="Latest release"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/darrenprx/lolPing" alt="MIT license"></a>
+  <a href="https://github.com/darrenprx/lolPing/releases"><img src="https://img.shields.io/github/release-date/darrenprx/lolPing" alt="Release date"></a>
+  <a href="https://github.com/darrenprx/lolPing/commits/main"><img src="https://img.shields.io/github/commit-activity/m/darrenprx/lolPing" alt="Commits per month"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT%20(code)-blue" alt="MIT license for the code"></a>
 </p>
 
 <p align="center"><img src="docs/media/demo.gif" width="880" alt="An app freezes with a not-responding dialog, and the ping wheel drops three Enemy Missing pings on it"></p>
 
 Pings and emotes show up in whole-screen capture, so friends watching your Discord or OBS stream see them too. lolPing is a desktop toy: it doesn't read, change or hook into League itself.
-
-## Linux (experimental)
-
-lolPing runs on Linux x64 in X11 and Wayland sessions, as an AppImage or a `.deb`. Alt + drag and Ctrl + drag work as on Windows. Caps Lock triggers and automatic fullscreen-game detection are not available, and the AI teammate is off.
-
-- **Download:** `lolPing-<version>-x86_64.AppImage` or `lolPing-<version>-amd64.deb` from the [latest release](https://github.com/darrenprx/lolPing/releases/latest). On Debian and Ubuntu, `sudo apt install ./lolPing-<version>-amd64.deb` installs the package. lolPing doesn't update itself on Linux: download the next version from the releases page.
-- **X11:** nothing to set up.
-- **Wayland:** the input helper reads `/dev/input` and passes your input on through `/dev/uinput`. The `.deb` sets up that access when it installs. For the AppImage, lolPing shows a **Set up** button the first time (it asks for your password once), or you can run the command it shows.
-- **Build:** Node.js 22.12+, a C++20 compiler and `libx11-dev libxi-dev libxtst-dev`, then `npm ci` and `npm run dist:linux`. On Debian and Ubuntu, `sudo apt install ./release/lolPing-<version>-amd64.deb` installs the package.
-- **Privacy:** on Wayland the helper reads keyboard and mouse input on your computer to see wheel gestures. It doesn't save it and nothing leaves the computer.
-
-See [Linux build, installation and testing instructions](docs/linux.md) for the limits (touchpads, remote desktop, Flatpak), desktop shortcut conflicts, tray requirements, HiDPI behaviour and manual updates.
 
 ## Install
 
@@ -66,6 +57,17 @@ The Mac version needs an Apple Silicon Mac (M1 or later) and macOS 13 or later. 
 4. lolPing lives in the menu bar. Hold ⌥ Option and drag anywhere to ping.
 
 **After every update**, macOS forgets the Accessibility permission, because the app isn't signed with a fixed developer identity. In **Privacy & Security → Accessibility**, select lolPing, remove it with **–**, then turn it on again. The settings window walks you through it.
+
+### Linux (experimental, X11 and Wayland)
+
+lolPing runs on Linux x64 in X11 and Wayland sessions, as an AppImage or a `.deb`. Alt + drag and Ctrl + drag work as on Windows. Caps Lock triggers and automatic fullscreen-game detection are not available, and the AI teammate is off.
+
+- **Download:** `lolPing-<version>-x86_64.AppImage` or `lolPing-<version>-amd64.deb` from the [latest release](https://github.com/darrenprx/lolPing/releases/latest). On Debian and Ubuntu, `sudo apt install ./lolPing-<version>-amd64.deb` installs the package. lolPing doesn't update itself on Linux: download the next version from the releases page.
+- **X11:** nothing to set up.
+- **Wayland:** the input helper reads `/dev/input` and passes your input on through `/dev/uinput`. The `.deb` sets up that access when it installs. For the AppImage, lolPing shows a **Set up** button the first time (it asks for your password once), or you can run the command it shows.
+- **Privacy:** on Wayland the helper reads keyboard and mouse input on your computer to see wheel gestures. It doesn't save it and nothing leaves the computer.
+
+See [the Linux notes](docs/linux.md) for the limits (touchpads, remote desktop, Flatpak), desktop shortcut conflicts, tray requirements and HiDPI behaviour.
 
 ### Updating an older version
 
@@ -107,11 +109,11 @@ The wheel, from the top going clockwise: Danger, Push, On My Way, All In, Assist
 - **Launch at Windows startup** (**Open at login** on a Mac): starts hidden in the tray or menu bar.
 - **Language:** follows the system display language, or pick English or 简体中文.
 
-Settings are saved in `%APPDATA%\lolPing\settings.json` on Windows and `~/Library/Application Support/lolPing/settings.json` on a Mac.
+Settings are saved in `%APPDATA%\lolPing\settings.json` on Windows, `~/Library/Application Support/lolPing/settings.json` on a Mac and `~/.config/lolPing/settings.json` on Linux.
 
 ## Updates
 
-lolPing checks GitHub for a new version 10 seconds after it starts, then every 6 hours. When there is one, you get a notice on screen, and the tray menu and **Settings → App → About** offer **Update**. It asks first: nothing downloads until you click.
+On Windows and macOS, lolPing checks GitHub for a new version 10 seconds after it starts, then every 6 hours. When there is one, you get a notice on screen, and the tray menu and **Settings → App → About** offer **Update**. It asks first: nothing downloads until you click. The Linux packages and the portable Windows build don't check: download the next version from the releases page.
 
 - **Windows:** one click downloads the installer, verifies it, installs it silently into the same folder and restarts lolPing. The settings window opens after the restart.
 - **Mac:** lolPing downloads the disk image to your Downloads folder, verifies it, explains what to do, opens it, and quits. Drag lolPing into Applications, choose **Replace**, open it, and allow Accessibility again.
@@ -121,7 +123,7 @@ lolPing checks GitHub for a new version 10 seconds after it starts, then every 6
 
 ## Ping with friends (rooms)
 
-Join a room and everyone in it sees your pings on their own screen, at the same spot (scaled to their resolution), with your name under them. Their pings show up on yours. It works between Windows and Mac.
+Join a room and everyone in it sees your pings on their own screen, at the same spot (scaled to their resolution), with your name under them. Their pings show up on yours. It works between Windows, macOS and Linux.
 
 1. One person opens **Settings → Room** (or the tray menu → **Room**) and clicks **Create room**.
 2. They copy the code, such as `PING-7KQ4M-2HXTR`, and send it to friends.
@@ -193,6 +195,7 @@ You need Node 22.12 or later, plus:
 
 - **Windows:** Windows 11 and Visual Studio 2022 or later with the "Desktop development with C++" workload.
 - **macOS:** an Apple Silicon Mac with the Xcode Command Line Tools (`xcode-select --install`). Allow Accessibility for the app that runs `npm run dev` (for example Terminal) so the helper can read input.
+- **Linux:** a C++20 compiler and `libx11-dev libxi-dev libxtst-dev`. [docs/linux.md](docs/linux.md) has the details.
 
 ```bash
 npm install
@@ -208,8 +211,9 @@ npm run dev
 | `npm test` | TypeScript tests, including a protocol test that runs the real helper in `--simulate` mode |
 | `npm run test:helper` | Builds the helper and runs its C++ tests |
 | `npm run typecheck` | Type-checks everything |
-| `npm run dist` | Builds the Windows installer into `release/` |
+| `npm run dist` | Builds the Windows installer and the portable `.exe` into `release/` |
 | `npm run dist:mac` | Builds the Mac disk image into `release/` (on a Mac) |
+| `npm run dist:linux` | Builds the AppImage and the `.deb` into `release/` (on Linux) |
 | `npm run dev:site` | Serves a browser demo of the wheel (`site/`) |
 | `npm run media` | Re-records `docs/media/demo.gif` and `docs/media/og.png` from that demo (needs ffmpeg) |
 | `node tools/room-peer/run.mjs <code>` | Joins a room as a fake member that pings at random, to try rooms with one computer; `--relay` joins through the relays and `--emotes` also sends emotes (see [`tools/room-peer`](tools/room-peer)) |
@@ -217,11 +221,11 @@ npm run dev
 
 ### Releasing
 
-Bump `version` in `package.json`, commit, then push a matching tag such as `v0.2.0`. The Release workflow creates the GitHub release as a draft. The Windows job attaches the installer, `latest.yml` and the installer's `.blockmap`, the Mac job attaches the disk image, and the Linux job attaches the AppImage and the `.deb`. electron-updater needs both `latest.yml` and the `.blockmap` to update installed copies. A last job publishes the release once everything is attached.
+Bump `version` in `package.json`, commit, then push a matching tag such as `v0.6.1`. The Release workflow creates the GitHub release as a draft. The Windows job attaches the installer, the portable `.exe`, `latest.yml` and the installer's `.blockmap`, the Mac job attaches the disk image, and the Linux job attaches the AppImage and the `.deb`. electron-updater needs both `latest.yml` and the `.blockmap` to update installed copies. A last job publishes the release once everything is attached.
 
 ## How it works
 
-- **Input:** [`native/hook-helper`](native/hook-helper) is a small C++ process that owns the low-level mouse and keyboard hooks on Windows, or an event tap on macOS. It swallows the Alt + drag so the app underneath never sees it, and talks to Electron in JSON lines over stdin and stdout.
+- **Input:** [`native/hook-helper`](native/hook-helper) is a small C++ process that owns the low-level mouse and keyboard hooks on Windows, an event tap on macOS, XInput2 and XTest on X11, or evdev and uinput on Wayland. It swallows the Alt + drag so the app underneath never sees it, and talks to Electron in JSON lines over stdin and stdout.
 - **Display:** Electron draws the wheel and pings in one transparent, click-through, always-on-top window per monitor ([`src/renderer/overlay`](src/renderer/overlay)), and plays the sounds through Web Audio.
 - **Rooms:** [`src/main/roomManager.ts`](src/main/roomManager.ts) keeps the room's members and encrypts every message (AES-256-GCM, key from scrypt over the room code). [`src/main/lanTransport.ts`](src/main/lanTransport.ts) carries the encrypted packets over UDP on the local network, and [`src/main/relayTransport.ts`](src/main/relayTransport.ts) through public Nostr relays as ephemeral events.
 - **Updates:** [`src/main/updater.ts`](src/main/updater.ts) runs the schedule and the state the tray and settings show. [`src/main/updateWin.ts`](src/main/updateWin.ts) updates through electron-updater and the `latest.yml` on the release, and [`src/main/updateMac.ts`](src/main/updateMac.ts) reads the GitHub releases API and checks the disk image against its SHA-256.
@@ -230,14 +234,30 @@ Bump `version` in `package.json`, commit, then push a matching tag such as `v0.2
 - **Demo page:** [`site`](site) runs the same overlay code in the browser, with a small input shim in place of the helper. The README GIF is recorded from it.
 - **Design notes:** [docs/design.md](docs/design.md) covers the protocol, the input state machine and the multi-monitor maths. [docs/design-macos.md](docs/design-macos.md) covers the Mac port.
 
+## Built on lolPing
+
+Other people have made their own versions from lolPing's code. Their authors maintain them, so report their problems in their repositories.
+
+- [Super Ping](https://github.com/norvancc/super-ping): a native macOS rewrite in Swift, with actions for each ping (screenshots, scripts, shortcuts) and a "?" ping that hands a marked screenshot to Codex.
+- [Ping Wheel for Zotero](https://github.com/guzhiling/lolping_zotero): a ping wheel for Zotero's PDF reader that can save a ping as a note annotation.
+- [lolPing-moyudazi](https://github.com/DreamingBetter/lolPing-moyudazi): adds an office action wheel, room chat, a Heartsteel mini-game and League cursors (Windows).
+- [lolPing zh-TW ping-only](https://github.com/olilllioli287/lolPing/tree/zh-tw-ping-only): Traditional Chinese, pings only, with a switch that turns every ping into "?" (macOS).
+
+Made something with lolPing? Post it in [Show and tell](https://github.com/darrenprx/lolPing/discussions/categories/show-and-tell).
+
 ## Contributing
 
 Pull requests and ideas are welcome. Before you start:
 
-- Read [AGENTS.md](AGENTS.md): the layout, the behaviour every change keeps, and the code, test and commit conventions. If you use an AI tool, give it that file too. Claude Code reads it through `CLAUDE.md`, and most other agents read `AGENTS.md` on their own.
-- Title the pull request in [Conventional Commits](https://www.conventionalcommits.org/) style, such as `fix(helper): keep clicks in order after a cancelled wheel`. Pull requests are squash-merged, so the title becomes the commit on `main`.
+- Read [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md): the layout, the behaviour every change keeps, and the code, test and commit conventions. If you use an AI tool, give it AGENTS.md too. Claude Code reads it through `CLAUDE.md`, and most other agents read `AGENTS.md` on their own.
+- Title the pull request in [Conventional Commits](https://www.conventionalcommits.org/) style, such as `fix(helper): keep clicks in order after a cancelled wheel`. The title becomes the commit message on `main`.
 - Keep one change per pull request and fill in the template. CI has to pass on Windows and macOS before anything merges.
 - For bigger ideas, open an issue or a [discussion](https://github.com/darrenprx/lolPing/discussions) first, so we can agree on the approach before you write it.
+- Questions go to [Q&A](https://github.com/darrenprx/lolPing/discussions/categories/q-a), and security problems to [SECURITY.md](SECURITY.md).
+
+Thanks to everyone who has contributed code:
+
+<a href="https://github.com/darrenprx/lolPing/graphs/contributors"><img src="https://contrib.rocks/image?repo=darrenprx/lolPing" alt="Contributors"></a>
 
 ## Ping assets
 

@@ -8,19 +8,22 @@
   把英雄联盟的信号和表情搬到整个桌面，支持 Windows、macOS，以及实验性的 Linux 版本（X11 和 Wayland）。<br>
   按住 <b>Alt</b>（Mac 上是 <b>⌥ Option</b>）拖动，在想要的信号上松开：动画弹出、音效响起，任何程序之上、任何显示器上都可以。<br>
   按住 <b>Ctrl</b>（Mac 上是 <b>⌃ Control</b>）拖动打开表情轮盘：英雄联盟的表情，或你自己的图片。<br>
+  加入房间后，好友会在自己的屏幕上看到你的信号，同一个网络或通过互联网都可以。<br>
   打开 AI 队友后，按住 <b>Win</b>（<b>⌘</b>）对任何东西发信号，模型或编程代理会在那个位置回答。
 </p>
 
 <p align="center">
   <a href="https://github.com/darrenprx/lolPing/releases/latest"><b>下载 Windows 版</b></a> ·
   <a href="https://github.com/darrenprx/lolPing/releases/latest"><b>下载 Mac 版</b></a>（Apple 芯片，实验性） ·
-  <a href="https://github.com/darrenprx/lolPing/releases/latest"><b>下载 Linux 版</b></a>（x64，实验性）
+  <a href="https://github.com/darrenprx/lolPing/releases/latest"><b>下载 Linux 版</b></a>（x64，X11 和 Wayland，实验性）
 </p>
 
 <p align="center">
   <a href="https://github.com/darrenprx/lolPing/actions/workflows/ci.yml"><img src="https://github.com/darrenprx/lolPing/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="https://github.com/darrenprx/lolPing/releases/latest"><img src="https://img.shields.io/github/v/release/darrenprx/lolPing" alt="最新版本"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/darrenprx/lolPing" alt="MIT 许可证"></a>
+  <a href="https://github.com/darrenprx/lolPing/releases"><img src="https://img.shields.io/github/release-date/darrenprx/lolPing" alt="发布日期"></a>
+  <a href="https://github.com/darrenprx/lolPing/commits/main"><img src="https://img.shields.io/github/commit-activity/m/darrenprx/lolPing" alt="每月提交数"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT%20(code)-blue" alt="代码采用 MIT 许可证"></a>
 </p>
 
 <p align="center"><img src="docs/media/demo.zh-CN.gif" width="880" alt="一个程序卡死弹出“未响应”对话框，信号轮盘在上面连发三个“敌人消失”信号"></p>
@@ -63,8 +66,6 @@ Mac 版需要 Apple 芯片（M1 或更新）的 Mac 和 macOS 13 或更新版本
 - X11：无需设置。
 - Wayland：输入助手读取 `/dev/input`，并通过 `/dev/uinput` 把你的输入转发出去。`.deb` 会在安装时设置好这项访问权限。使用 AppImage 时，lolPing 第一次会显示“设置”按钮（只需输入一次密码），也可以自己运行它给出的命令。
 - 隐私：在 Wayland 下，助手会读取这台电脑上的键盘和鼠标输入来识别轮盘手势。它不会保存这些内容，数据也不会离开这台电脑。
-- 构建：安装 Node.js 22.12+、C++20 编译器及 `libx11-dev libxi-dev libxtst-dev`，运行 `npm ci` 和 `npm run dist:linux`。
-- 输出：`release/` 中的 `.AppImage` 和 `.deb`。Ubuntu/Debian 推荐 `sudo apt install ./release/lolPing-<版本>-amd64.deb`。
 - 如 Alt + 拖动被桌面占用，请在设置中更换触发键。需要桌面合成器；GNOME 需要 AppIndicator 扩展显示托盘。Linux 目前手动更新，界面使用 1:1 屏幕像素，不跟随 HiDPI 缩放。
 - 设置在 `~/.config/lolPing/settings.json`，登录启动项在 `~/.config/autostart/lolPing.desktop`（支持 `XDG_CONFIG_HOME`）。
 
@@ -110,11 +111,11 @@ Mac 版需要 Apple 芯片（M1 或更新）的 Mac 和 macOS 13 或更新版本
 - **开机启动**（Mac 上为**登录时打开**）：启动后隐藏在托盘或菜单栏中。
 - **语言：** 默认跟随系统显示语言，也可以手动选择 English 或简体中文。
 
-设置在 Windows 上保存在 `%APPDATA%\lolPing\settings.json`，在 Mac 上保存在 `~/Library/Application Support/lolPing/settings.json`。
+设置在 Windows 上保存在 `%APPDATA%\lolPing\settings.json`，在 Mac 上保存在 `~/Library/Application Support/lolPing/settings.json`，在 Linux 上保存在 `~/.config/lolPing/settings.json`。
 
 ## 更新
 
-Windows 和 macOS 版本在启动 10 秒后向 GitHub 检查一次新版本，之后每 6 小时检查一次。有新版本时，屏幕上会出现提示，托盘菜单和**设置 → 应用 → 关于**里也会出现**更新**。更新前会先询问：在你点击之前不会下载任何内容。
+Windows 和 macOS 版本在启动 10 秒后向 GitHub 检查一次新版本，之后每 6 小时检查一次。有新版本时，屏幕上会出现提示，托盘菜单和**设置 → 应用 → 关于**里也会出现**更新**。更新前会先询问：在你点击之前不会下载任何内容。Linux 安装包和 Windows 便携版不检查更新，请到发布页下载新版本。
 
 - **Windows：** 点一下即可下载安装程序、校验、静默安装到原来的文件夹，并重启 lolPing。重启后会打开设置窗口。
 - **Mac：** lolPing 把磁盘映像下载到“下载”文件夹，校验后先说明接下来的步骤，再打开它，然后退出。请把 lolPing 拖进“应用程序”，选择**替换**，打开它，并再次允许辅助功能。
@@ -124,7 +125,7 @@ Windows 和 macOS 版本在启动 10 秒后向 GitHub 检查一次新版本，�
 
 ## 和朋友一起发信号（房间）
 
-加入房间后，房间里的每个人都会在自己的屏幕上看到你的信号：位置相同（按各自的分辨率换算），下面带着你的名字。他们的信号也会出现在你的屏幕上。Windows 和 Mac 之间可以互通。
+加入房间后，房间里的每个人都会在自己的屏幕上看到你的信号：位置相同（按各自的分辨率换算），下面带着你的名字。他们的信号也会出现在你的屏幕上。Windows、macOS 和 Linux 之间可以互通。
 
 1. 一个人打开**设置 → 房间**（或托盘菜单 → **房间**），点击**创建房间**。
 2. 复制房间码（例如 `PING-7KQ4M-2HXTR`）发给朋友。
@@ -196,6 +197,7 @@ Windows 和 macOS 版本在启动 10 秒后向 GitHub 检查一次新版本，�
 
 - **Windows：** Windows 11，以及安装了“使用 C++ 的桌面开发”工作负载的 Visual Studio 2022 或更新版本。
 - **macOS：** 装有 Xcode 命令行工具（`xcode-select --install`）的 Apple 芯片 Mac。请为运行 `npm run dev` 的程序（例如“终端”）开启辅助功能权限，输入助手才能读取输入。
+- **Linux：** C++20 编译器和 `libx11-dev libxi-dev libxtst-dev`。详见 [docs/linux.md](docs/linux.md)（英文）。
 
 ```bash
 npm install
@@ -211,8 +213,9 @@ npm run dev
 | `npm test` | TypeScript 测试，包括以 `--simulate` 模式运行真实输入助手的协议测试 |
 | `npm run test:helper` | 构建输入助手并运行 C++ 测试 |
 | `npm run typecheck` | 全量类型检查 |
-| `npm run dist` | 在 `release/` 中生成 Windows 安装程序 |
+| `npm run dist` | 在 `release/` 中生成 Windows 安装程序和便携版 `.exe` |
 | `npm run dist:mac` | 在 `release/` 中生成 Mac 磁盘映像（需在 Mac 上运行） |
+| `npm run dist:linux` | 在 `release/` 中生成 AppImage 和 `.deb`（需在 Linux 上运行） |
 | `npm run dev:site` | 启动轮盘的浏览器演示页（`site/`） |
 | `npm run media` | 用演示页重新录制 `docs/media/demo.gif` 和 `docs/media/og.png`（需要 ffmpeg） |
 | `node tools/room-peer/run.mjs <房间码>` | 以假成员身份加入房间并随机发信号，一台电脑也能试用房间功能；加 `--relay` 则通过中继加入，加 `--emotes` 则同时发表情（见 [`tools/room-peer`](tools/room-peer)） |
@@ -220,11 +223,11 @@ npm run dev
 
 ### 发布新版本
 
-修改 `package.json` 中的 `version` 并提交，然后推送对应的标签，例如 `v0.2.0`。Release 工作流会先把 GitHub Release 创建为草稿。Windows 任务附加安装程序、`latest.yml` 和安装程序的 `.blockmap`，Mac 任务附加磁盘映像，Linux 任务附加 AppImage 和 `.deb`。electron-updater 需要 `latest.yml` 和 `.blockmap` 两者才能更新已安装的程序。全部附加完成后，最后一个任务会发布这个 Release。
+修改 `package.json` 中的 `version` 并提交，然后推送对应的标签，例如 `v0.6.1`。Release 工作流会先把 GitHub Release 创建为草稿。Windows 任务附加安装程序、便携版 `.exe`、`latest.yml` 和安装程序的 `.blockmap`，Mac 任务附加磁盘映像，Linux 任务附加 AppImage 和 `.deb`。electron-updater 需要 `latest.yml` 和 `.blockmap` 两者才能更新已安装的程序。全部附加完成后，最后一个任务会发布这个 Release。
 
 ## 工作原理
 
-- **输入：** [`native/hook-helper`](native/hook-helper) 是一个小型 C++ 进程，在 Windows 上负责底层鼠标和键盘钩子，在 macOS 上使用事件监听（event tap）。它会吞掉 Alt + 拖动，使下面的程序完全收不到，并通过 stdin/stdout 以 JSON 行与 Electron 通信。
+- **输入：** [`native/hook-helper`](native/hook-helper) 是一个小型 C++ 进程，在 Windows 上负责底层鼠标和键盘钩子，在 macOS 上使用事件监听（event tap），在 X11 上使用 XInput2 和 XTest，在 Wayland 上使用 evdev 和 uinput。它会吞掉 Alt + 拖动，使下面的程序完全收不到，并通过 stdin/stdout 以 JSON 行与 Electron 通信。
 - **显示：** Electron 在每个显示器上用一个透明、可点击穿透、始终置顶的窗口绘制轮盘和信号（[`src/renderer/overlay`](src/renderer/overlay)），并用 Web Audio 播放音效。
 - **房间：** [`src/main/roomManager.ts`](src/main/roomManager.ts) 管理房间成员，并加密每条消息（AES-256-GCM，密钥由房间码经 scrypt 生成）。[`src/main/lanTransport.ts`](src/main/lanTransport.ts) 通过局域网 UDP 传输加密后的数据包，[`src/main/relayTransport.ts`](src/main/relayTransport.ts) 则以临时事件的形式通过公共 Nostr 中继传输。
 - **更新：** [`src/main/updater.ts`](src/main/updater.ts) 负责定时检查，以及托盘和设置里显示的状态。[`src/main/updateWin.ts`](src/main/updateWin.ts) 通过 electron-updater 和 Release 上的 `latest.yml` 更新，[`src/main/updateMac.ts`](src/main/updateMac.ts) 读取 GitHub 的 releases API，并用 SHA-256 校验磁盘映像。
@@ -233,14 +236,30 @@ npm run dev
 - **演示页：** [`site`](site) 在浏览器中运行同一套信号层代码，用一个小的输入适配层代替输入助手。README 里的 GIF 就是用它录制的。
 - **设计文档：** [docs/design.md](docs/design.md)（英文）介绍了通信协议、输入状态机和多显示器坐标换算；[docs/design-macos.md](docs/design-macos.md)（英文）介绍了 Mac 版的移植。
 
+## 基于 lolPing 的项目
+
+有人用 lolPing 的代码做了自己的版本。它们由各自的作者维护，遇到问题请到对应的仓库反馈。
+
+- [Super Ping](https://github.com/norvancc/super-ping)：用 Swift 重写的 macOS 原生版，每种信号可以设置后续动作（截图、脚本、快捷指令），问号信号可以把带标记的截图交给 Codex。
+- [Ping Wheel for Zotero](https://github.com/guzhiling/lolping_zotero)：Zotero PDF 阅读器里的信号轮盘，可以把信号存成笔记批注。
+- [lolPing-摸鱼搭子](https://github.com/DreamingBetter/lolPing-moyudazi)：加了办公轮盘、房间聊天、心之钢小游戏和英雄联盟鼠标指针（Windows）。
+- [lolPing 繁中只留信号版](https://github.com/olilllioli287/lolPing/tree/zh-tw-ping-only)：繁体中文界面，只保留信号轮盘，带一个把所有信号变成问号的开关（macOS）。
+
+用 lolPing 做了东西？欢迎发到 [Show and tell](https://github.com/darrenprx/lolPing/discussions/categories/show-and-tell)。
+
 ## 参与开发
 
 欢迎提交 PR 和想法。开始之前：
 
-- 阅读 [AGENTS.md](AGENTS.md)（英文）：项目结构、每个改动都要保持的行为，以及代码、测试和提交信息的约定。如果你用 AI 工具，也让它读取这个文件。Claude Code 通过 `CLAUDE.md` 读取它，其他大多数 AI 工具会自动读取 `AGENTS.md`。
-- PR 标题使用 [Conventional Commits](https://www.conventionalcommits.org/zh-hans/) 格式，例如 `fix(helper): keep clicks in order after a cancelled wheel`。PR 以 squash 方式合并，标题就是 `main` 上的提交信息。
+- 阅读 [CONTRIBUTING.md](CONTRIBUTING.md) 和 [AGENTS.md](AGENTS.md)（英文）：项目结构、每个改动都要保持的行为，以及代码、测试和提交信息的约定。如果你用 AI 工具，也让它读取 AGENTS.md。Claude Code 通过 `CLAUDE.md` 读取它，其他大多数 AI 工具会自动读取 `AGENTS.md`。
+- PR 标题使用 [Conventional Commits](https://www.conventionalcommits.org/zh-hans/) 格式，例如 `fix(helper): keep clicks in order after a cancelled wheel`。标题会成为 `main` 上的提交信息。
 - 一个 PR 只做一件事，并填写模板。CI 在 Windows 和 macOS 上都通过后才能合并。
 - 较大的想法请先开 issue 或 [discussion](https://github.com/darrenprx/lolPing/discussions)，先商量好做法再动手。
+- 使用问题请发到 [Q&A](https://github.com/darrenprx/lolPing/discussions/categories/q-a)，安全问题请看 [SECURITY.md](SECURITY.md)。
+
+感谢每一位贡献过代码的人：
+
+<a href="https://github.com/darrenprx/lolPing/graphs/contributors"><img src="https://contrib.rocks/image?repo=darrenprx/lolPing" alt="贡献者"></a>
 
 ## 信号素材
 
