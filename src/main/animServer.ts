@@ -57,6 +57,8 @@ interface Conn {
   done: boolean;
   /** The request is being answered: its read may still hold up to 5 MB after the socket is gone. */
   busy: boolean;
+  /** Frees the slot of an ended connection whose answer hasn't settled. */
+  stuck?: NodeJS.Timeout;
   released: boolean;
 }
 
@@ -176,6 +178,7 @@ export class AnimServer {
       if (frames.length > 1) return this.finish(c);
       c.busy = true;
       void this.answer(c, frames[0]).catch(() => this.finish(c)).finally(() => {
+        if (c.stuck) clearTimeout(c.stuck);
         c.busy = false;
         if (c.done) this.release(c);
       });
@@ -194,6 +197,8 @@ export class AnimServer {
     this.conns.delete(c);
     c.sock.destroy();
     if (!c.busy) this.release(c);
+    // A read that never settles mustn't hold the slot for the session; its late result finds the connection done.
+    else c.stuck = setTimeout(() => this.release(c), this.totalMs);
   }
 
   /** Frees a slot only when nothing of the connection is left: a reset mustn't let another read start beside this one. */

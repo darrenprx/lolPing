@@ -41,7 +41,7 @@ interface World {
   /** Calls to membersAt: one on accept, one more for each request that opens. */
   memberChecks: number;
   reads: number;
-  /** While set, original() waits for it: a request held mid-answer. */
+  /** While set, original(H) waits for it: a request held mid-answer. */
   hold: Promise<void> | null;
 }
 
@@ -63,7 +63,7 @@ function serve(world: World, opts: AnimServerOptions = {}): AnimServer {
     announced: () => world.announced,
     original: async (h) => {
       world.reads++;
-      if (world.hold) await world.hold;
+      if (world.hold && h === H) await world.hold;
       return world.originals.get(h) ?? null;
     },
     sign: (b) => signBody(owner, b),
@@ -349,6 +349,29 @@ describe('AnimServer', () => {
     again.ask(request({ h: H2, n: nonce(50) }));
     await again.closed;
     expect(again.frames).toHaveLength(1);
+  });
+
+  it('frees the slots of reads that never finish', async () => {
+    const w = world({
+      originals: new Map([[H, { bytes: original(5000), fmt: 'gif' }]]),
+      hold: new Promise<void>(() => undefined),
+    });
+    const server = serve(w, { totalMs: 100, requestMs: 60_000 });
+    await server.start();
+    const held = [await client(server), await client(server)];
+    held.forEach((c, i) => c.ask(request({ n: nonce(80 + i) })));
+    await until(() => w.reads === 2);
+    await Promise.all(held.map((c) => c.closed));
+    // Refused while the reads hold the slots, served once they are given up on.
+    let served: Client | null = null;
+    for (let n = 0; !served; n++) {
+      const c = await client(server);
+      c.ask(request({ h: H2, n: nonce(90 + n) }));
+      await c.closed;
+      if (c.frames.length) served = c;
+    }
+    expect(served.frames).toHaveLength(1);
+    expect(held.map((c) => c.frames)).toEqual([[], []]);
   });
 
   it('closes a connection at the total timeout, and keeps its slot until its read is done', async () => {
