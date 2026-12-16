@@ -325,6 +325,11 @@ export class RoomManager extends EventEmitter {
     return [...this.members.values()].filter((m) => this.lanIp(m) === ip).map((m) => m.peer);
   }
 
+  /** The key that seals animated-original frames while we are in a room, else null. */
+  animKey(): Buffer | null {
+    return this.keys?.animKey ?? null;
+  }
+
   /** The key a member's signed presence proved, or null (not in the room, or on 0.5.1 or older). */
   memberKey(peer: string): KeyObject | null {
     return this.members.get(peer)?.pk ?? null;

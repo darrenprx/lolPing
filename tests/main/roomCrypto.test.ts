@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  deriveRoomKeys, makeIdentity, MAX_PACKET, open, peerIdOf, publicKeyOf, seal, signBody, verifyBody,
+  deriveRoomKeys, FRAME_PLAIN_MAX, makeIdentity, MAX_PACKET, open, openFrame, peerIdOf, publicKeyOf, seal, sealFrame, signBody, verifyBody,
 } from '../../src/main/roomCrypto';
 import { PEER_RE } from '../../src/shared/roomProtocol';
 
@@ -10,7 +10,13 @@ describe('deriveRoomKeys', () => {
     const k = await deriveRoomKeys('0000000000');
     expect(k.msgKey.toString('hex')).toBe('2b8ef59047332409e1662fe75774f9383fcd16b655fcb3db975f0e80ad2043da');
     expect(k.relayTopic).toBe('0381782f350540d4639958bed594ae3b2b1a3d11683146e542edb34db89b6910');
-    expect(Object.keys(k).sort()).toEqual(['msgKey', 'relayTopic']);
+    expect(Object.keys(k).sort()).toEqual(['animKey', 'msgKey', 'relayTopic']);
+  });
+
+  it('derives an anim key different from the message key', async () => {
+    const k = await deriveRoomKeys('0000000000');
+    expect(k.animKey).toHaveLength(32);
+    expect(k.animKey.equals(k.msgKey)).toBe(false);
   });
 
   it('gives different codes different keys', async () => {
@@ -50,6 +56,36 @@ describe('seal / open', () => {
 
   it('refuses to seal more than fits in a packet', () => {
     expect(() => seal(key, new Uint8Array(MAX_PACKET))).toThrow();
+  });
+});
+
+describe('sealFrame / openFrame', () => {
+  const key = Buffer.alloc(32, 7);
+
+  it('round-trips a 64 KB frame and refuses 64 KB + 1', () => {
+    const plain = Buffer.alloc(FRAME_PLAIN_MAX, 5);
+    expect(openFrame(key, sealFrame(key, plain))).toEqual(plain);
+    expect(() => sealFrame(key, new Uint8Array(FRAME_PLAIN_MAX + 1))).toThrow();
+  });
+
+  it('opens no frame sealed with the message key, and no room packet with the anim key', () => {
+    const msgKey = Buffer.alloc(32, 1);
+    const animKey = Buffer.alloc(32, 2);
+    const plain = new TextEncoder().encode('hello');
+    expect(openFrame(animKey, sealFrame(msgKey, plain))).toBeNull();
+    expect(openFrame(animKey, seal(animKey, plain))).toBeNull();
+    expect(open(animKey, sealFrame(animKey, plain))).toBeNull();
+    expect(openFrame(animKey, sealFrame(animKey, plain))).toEqual(Buffer.from(plain));
+  });
+
+  it('rejects any flipped byte and truncated frames', () => {
+    const frame = sealFrame(key, new TextEncoder().encode('hi'));
+    for (let i = 0; i < frame.length; i++) {
+      const bad = Buffer.from(frame);
+      bad[i] ^= 1;
+      expect(openFrame(key, bad)).toBeNull();
+    }
+    expect(openFrame(key, frame.subarray(0, 20))).toBeNull();
   });
 });
 

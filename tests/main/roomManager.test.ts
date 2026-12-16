@@ -12,7 +12,7 @@ import {
 } from '../../src/shared/roomProtocol';
 import { FakeTransport } from './fixtures/fakeTransport';
 
-const KEYS: RoomKeys = { msgKey: Buffer.alloc(32, 1), relayTopic: 'room' };
+const KEYS: RoomKeys = { msgKey: Buffer.alloc(32, 1), animKey: Buffer.alloc(32, 3), relayTopic: 'room' };
 const CODE = makeRoomCode(Uint8Array.from([1, 2, 3, 4, 5, 6, 7, 8, 9]));
 const SELF = peerIdOf(makeIdentity(new Uint8Array(32).fill(0xab)).pk);
 

@@ -8,7 +8,7 @@ import type { TransportStatus } from '../../src/main/transport';
 import { formatRoomCode, makeRoomCode } from '../../src/shared/roomCode';
 import { fakeSockets, type FakeSocket } from './fixtures/fakeSocket';
 
-const KEYS: RoomKeys = { msgKey: Buffer.alloc(32, 1), relayTopic: 'cd'.repeat(32) };
+const KEYS: RoomKeys = { msgKey: Buffer.alloc(32, 1), animKey: Buffer.alloc(32, 3), relayTopic: 'cd'.repeat(32) };
 const other = makeKeyPair();
 const bytes = (h: string): Uint8Array => Uint8Array.from(Buffer.from(h, 'hex'));
 
