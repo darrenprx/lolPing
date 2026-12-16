@@ -440,6 +440,8 @@ const SIGNED_OUT: Array<[AgentPresetId, AgentExit]> = [
   }],
   // Goose 1.63.0 with no provider: stdout only.
   ['goose', { code: 1, error: null, tail: '\n  error: No provider configured. Run \'goose configure\' first.\n\n\n' }],
+  // The same on a console that ends lines with CRLF.
+  ['goose', { code: 1, error: null, tail: '  error: No provider configured. Run \'goose configure\' first.\r\n' }],
   // Droid 1.35.0.
   ['droid', {
     code: 1,

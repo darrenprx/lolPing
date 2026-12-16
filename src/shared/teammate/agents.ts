@@ -397,7 +397,8 @@ export const AGENT_PRESETS: Readonly<Record<AgentPresetId, AgentPreset>> = {
     parse: gooseParse,
     openArgs: (id) => ['session', '-r', '--session-id', id],
     signIn: {
-      failed: tailSays(/^\s*error: No provider configured\. Run 'goose configure' first\.$/m), how: { run: 'goose configure' },
+      failed: tailSays(/^\s*error: No provider configured\. Run 'goose configure' first\.\r?$/m),
+      how: { run: 'goose configure' },
     },
   },
   droid: {
