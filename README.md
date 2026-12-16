@@ -165,7 +165,7 @@ Each ping asks for something. You can rename each one, change what it asks for, 
 | Vision Cleared | **Polish** the text there, ready to replace it |
 | Upside-down Missing (¿) | **Translate** it |
 | Bait | **Save for later** in history |
-| Caution (!) | Nothing at first: it stays a plain ping. Switch it on to ask what to **be careful** of before you go ahead, or write your own ask |
+| Caution (!) | Nothing at first: its slice on the ask wheel is dimmed. Switch it on to ask what to **be careful** of before you go ahead, or write your own ask |
 
 - **In your own words:** Win + click opens a box at the spot for a typed question. Double-tapping the ask key opens the same box at the pointer. On a Mac, double-tapping ⌘ is on and ⌘ + click is off by default; on Windows it's the other way round. Both are in Settings → Teammate → Ask key.
 - **Several spots:** keep the ask key held and ping up to 4 spots on one screen, for example three prices to compare. They go as one ask when you let go.

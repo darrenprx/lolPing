@@ -11,7 +11,7 @@ export interface IntentDef {
   deep: boolean;
   /** Opens the card as the first thing shown. */
   autoCard: boolean;
-  /** Switched on until the user switches it off. Off: the slice is a plain ping until the user switches it on. */
+  /** Off: the ask wheel dims the slice (on the ping key it stays a plain ping) until the user switches it on. */
   defaultOn: boolean;
 }
 
@@ -32,7 +32,7 @@ export const INTENTS: Readonly<Record<PingId, IntentDef>> = {
   visioncleared: def('visioncleared', 'act'),
   missingflip: def('missingflip', 'answer', { autoCard: true }),
   bait: def('bait', 'save'),
-  // Asked for as a plain ping (#46): its ask is there for users who switch it on and write their own.
+  // Asked for as a ping, not an ask (#46): its ask is for users who switch it on, and may write their own.
   caution: def('caution', 'answer', { defaultOn: false }),
 };
 
