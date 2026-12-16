@@ -406,10 +406,7 @@ function start(): void {
   animSync.on('ready', (peer: string, hash: string, url: string) => {
     overlays.swapRemoteEmote(peer, customStillUrl(hash), url);
   });
-  room.on('memberGone', (peer: string) => {
-    animSync.memberGone(peer);
-    animServer.memberGone(peer);
-  });
+  room.on('memberGone', (peer: string) => animSync.memberGone(peer));
   // The presence says whether we serve, so it goes out again as soon as the listener opens or closes.
   const serveSwitch = new ServeSwitch(animServer, () => room.profileChanged());
   let animState: AnimSyncState = { room: null, on: false };

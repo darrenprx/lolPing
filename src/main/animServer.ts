@@ -35,7 +35,7 @@ export interface AnimServerOptions {
   requestMs?: number;
   idleMs?: number;
   totalMs?: number;
-  /** Bytes per member per window; tests pass a small one. */
+  /** Bytes per address per window; tests pass a small one. */
   budgetBytes?: number;
 }
 
@@ -84,11 +84,6 @@ export class AnimServer {
     this.requestMs = opts.requestMs ?? REQUEST_MS;
     this.idleMs = opts.idleMs ?? IDLE_MS;
     this.totalMs = opts.totalMs ?? TOTAL_MS;
-  }
-
-  /** A member left the room: their serving budget goes with them. */
-  memberGone(peer: string): void {
-    this.gate.forget(peer);
   }
 
   get listening(): boolean {
@@ -149,9 +144,8 @@ export class AnimServer {
   private accept(server: Server, sock: Socket): void {
     sock.on('error', () => undefined); // 'close' follows and does the bookkeeping
     const ip = normaliseIp(sock.remoteAddress);
-    // Checked before a byte is read: only a current member's LAN address, none of them over budget, gets a slot.
-    const members = ip ? this.deps.membersAt(ip) : [];
-    const welcome = members.length > 0 && !members.some((m) => this.gate.overBudget(m));
+    // Checked before a byte is read: only a current member's LAN address, not over budget, gets a slot.
+    const welcome = ip !== null && this.deps.membersAt(ip).length > 0 && !this.gate.overBudget(ip);
     if (this.server !== server || !this.deps.key() || !ip || !welcome || !this.gate.open(ip)) {
       sock.destroy();
       return;
@@ -218,7 +212,7 @@ export class AnimServer {
     const req = this.parse(key, frame);
     if (!req || !this.allowed(req, c.ip)) return this.finish(c);
     // Every request costs a frame, so a member who only ever reads headers still runs out of reads and hashes.
-    if (!this.gate.spend(req.from, ANIM_DATA_BYTES)) return this.finish(c);
+    if (!this.gate.spend(c.ip, ANIM_DATA_BYTES)) return this.finish(c);
     const found = await this.deps.original(req.h);
     if (this.endedAfterWait(c, key)) return;
     const orig = found && found.bytes.length > 0 && found.bytes.length <= ANIM_MAX_BYTES ? found : null;
@@ -232,7 +226,7 @@ export class AnimServer {
       for (let at = 0; at < orig.bytes.length; at += ANIM_DATA_BYTES) {
         const part = orig.bytes.subarray(at, at + ANIM_DATA_BYTES);
         if (this.endedAfterWait(c, key)) return;
-        if (!this.gate.spend(req.from, part.length)) return this.finish(c);
+        if (!this.gate.spend(c.ip, part.length)) return this.finish(c);
         if (!(await this.send(c, key, part))) return;
       }
     }
@@ -272,7 +266,7 @@ export class AnimServer {
   /** Re-read now, not at accept: the member may have moved off the LAN or the image off the wheel since. */
   private allowed(req: AnimRequest, ip: string): boolean {
     return req.to === this.deps.selfId() && this.deps.membersAt(ip).includes(req.from)
-      && this.deps.announced().includes(req.h) && !this.gate.overBudget(req.from);
+      && this.deps.announced().includes(req.h) && !this.gate.overBudget(ip);
   }
 
   /** Writes one sealed frame; resolves once the socket has taken it, false when the connection ended or stalled. */

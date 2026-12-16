@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { SERVE_BUDGET_BYTES, SERVE_WINDOW_MS, ServeGate } from '../../src/main/animServeGate';
 
-const A = '0123456789abcdef';
-const B = 'fedcba9876543210';
+const A = '10.0.0.1';
+const B = '10.0.0.2';
 const MB = 1024 * 1024;
 
 describe('ServeGate', () => {
@@ -27,7 +27,7 @@ describe('ServeGate', () => {
     expect([gate.open('10.0.0.2'), gate.open('10.0.0.2'), gate.open('10.0.0.3')]).toEqual([true, true, false]);
   });
 
-  it('refuses a member over 50 MB in 10 minutes until the window frees up', () => {
+  it('refuses an address over 50 MB in 10 minutes until the window frees up', () => {
     let t = 1_000_000;
     const gate = new ServeGate(() => t);
     for (let i = 0; i < 49; i++) expect(gate.spend(A, MB)).toBe(true);
@@ -61,14 +61,5 @@ describe('ServeGate', () => {
     expect(gate.overBudget(A)).toBe(false);
     expect(gate.spend(A, 1)).toBe(true);
     expect(gate.overBudget(A)).toBe(true);
-  });
-
-  it('forgets a member\'s history', () => {
-    const gate = new ServeGate(() => 0);
-    gate.spend(A, SERVE_BUDGET_BYTES);
-    gate.spend(B, SERVE_BUDGET_BYTES);
-    gate.forget(A);
-    expect(gate.overBudget(A)).toBe(false);
-    expect(gate.overBudget(B)).toBe(true);
   });
 });

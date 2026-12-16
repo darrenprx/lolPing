@@ -333,7 +333,7 @@ describe('AnimServer', () => {
     expect(w.reads).toBe(3);
   });
 
-  it('refuses a connection from an address whose member is over budget, until memberGone forgets them', async () => {
+  it('refuses a connection from an address over budget, even when it comes back under a new member id', async () => {
     const w = world();
     const server = serve(w, { budgetBytes: ANIM_DATA_BYTES, requestMs: 60_000 });
     await server.start();
@@ -344,11 +344,11 @@ describe('AnimServer', () => {
     const refused = await client(server);
     await refused.closed; // on accept, without a request
     expect(refused.frames).toEqual([]);
-    server.memberGone(FRIEND);
+    w.members[LOOPBACK] = [OTHER]; // left and joined again with a new id
     const again = await client(server);
-    again.ask(request({ h: H2, n: nonce(50) }));
+    again.ask(request({ from: OTHER, h: H2, n: nonce(50) }));
     await again.closed;
-    expect(again.frames).toHaveLength(1);
+    expect(again.frames).toEqual([]);
   });
 
   it('frees the slots of reads that never finish', async () => {
