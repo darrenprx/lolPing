@@ -1,12 +1,13 @@
-// Stand-in for the hook helper in InputBridge tests. Mode comes from argv[2].
+// Stand-in for the hook helper in InputBridge tests. Mode comes from argv[2], the `ready` version from argv[3].
 const mode = process.argv[2];
+const version = Number(process.argv[3] ?? 1);
 if (mode === 'crash') process.exit(1);
 
 if (mode === 'noaccess') {
   // What the macOS helper does without Accessibility access.
   process.stdout.write(`${JSON.stringify({ type: 'error', code: 'noAccess', message: 'no access' })}\n`, () => process.exit(3));
 } else {
-  process.stdout.write(`${JSON.stringify({ type: 'ready', version: 1 })}\n`);
+  process.stdout.write(`${JSON.stringify({ type: 'ready', version })}\n`);
   let buf = '';
   process.stdin.setEncoding('utf8');
   process.stdin.on('data', (chunk) => {

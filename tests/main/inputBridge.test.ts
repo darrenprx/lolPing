@@ -3,13 +3,13 @@ import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { InputBridge } from '../../src/main/inputBridge';
 import { RestartPolicy } from '../../src/main/restartPolicy';
-import type { HelperEvent } from '../../src/shared/protocol';
+import { HELPER_VERSION, type HelperEvent } from '../../src/shared/protocol';
 
 const fake = resolve(__dirname, 'fixtures/fake-helper.mjs');
 const bridges: InputBridge[] = [];
 
-function bridge(mode: string, command = process.execPath): InputBridge {
-  const b = new InputBridge({ command, args: [fake, mode], policy: new RestartPolicy([10, 10, 10], 3) });
+function bridge(mode: string, command = process.execPath, version = HELPER_VERSION): InputBridge {
+  const b = new InputBridge({ command, args: [fake, mode, String(version)], policy: new RestartPolicy([10, 10, 10], 3) });
   bridges.push(b);
   return b;
 }
@@ -52,6 +52,38 @@ describe('InputBridge', () => {
     const echoed = waitFor<HelperEvent>(b, 'event', (e) => e.type === 'error' && e.message === 'got:config');
     b.start();
     await echoed;
+  });
+
+  it('logs a helper of another version, and still runs it and sends it the config', async () => {
+    const b = bridge('echo', process.execPath, HELPER_VERSION - 1);
+    const logs: string[] = [];
+    b.on('log', (l: string) => logs.push(l));
+    b.send({
+      type: 'config', trigger: 'alt', triggerVk: 0, clickPing: false, gameCheck: true, skipApps: '', emoteTrigger: 'ctrl', emoteTriggerVk: 0, emoteClick: false,
+      askTrigger: 'off', askTriggerVk: 0, askClick: false, askDoubleTap: false,
+      dragThresholdPx: 8, toggleMods: 3, toggleVk: 80, textMods: 3, textVk: 84, panelVk: 0, enabled: true,
+    });
+    const echoed = waitFor<HelperEvent>(b, 'event', (e) => e.type === 'error' && e.message === 'got:config');
+    b.start();
+    await echoed;
+    expect(b.status).toBe('running');
+    const mismatch = logs.filter((l) => l.includes('npm run build:helper'));
+    expect(mismatch).toHaveLength(1);
+    expect(mismatch[0]).toContain(String(HELPER_VERSION - 1));
+    expect(mismatch[0]).toContain(String(HELPER_VERSION));
+  });
+
+  it('logs nothing about the version when the helper matches', async () => {
+    const b = bridge('echo');
+    const logs: string[] = [];
+    b.on('log', (l: string) => logs.push(l));
+    const running = waitFor<string>(b, 'status', (s) => s === 'running');
+    b.start();
+    await running;
+    const echoed = waitFor<HelperEvent>(b, 'event', (e) => e.type === 'error' && e.message === 'got:setEnabled');
+    b.send({ type: 'setEnabled', enabled: true });
+    await echoed;
+    expect(logs.filter((l) => l.includes('npm run build:helper'))).toEqual([]);
   });
 
   it('asks the helper and resolves its answer', async () => {

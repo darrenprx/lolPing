@@ -199,6 +199,7 @@ All coordinates are **physical screen pixels**.
 - **InputBridge:**
   - Spawns `hook-helper.exe` (bundled via electron-builder `extraResources`), parses its JSON lines, and sends `config` on start and on every settings change.
   - Restarts the helper with backoff (0.5 s, 1 s, 2 s). After 3 crashes within 60 s, it stops, sets the tray to a warning state and shows a toast.
+  - Compares the `ready` version with `HELPER_VERSION` (`src/shared/protocol.ts`). On a mismatch it logs one `[helper]` line naming both versions and `npm run build:helper`, then runs the helper as usual, so input keeps passing through. Packages ship the helper and the app together; only a dev tree whose helper wasn't rebuilt can hit this. The context helper reports no version.
 - **OverlayManager:**
   - One `BrowserWindow` per display: `transparent`, `frame:false`, `focusable:false`, `skipTaskbar`, `alwaysOnTop` at level `screen-saver`, `setIgnoreMouseEvents(true)`, created with `showInactive()`.
   - On Windows the level is set again each time an overlay gets something new to draw (`wheel:open`, `ping:spawn`, `emote:spawn`, `toast:show`), never on moves. Windows 10 users saw the overlay end up behind normal windows after a while, and only a restart fixed it. Setting the level again calls `SetWindowPos(HWND_TOPMOST)` without activating, which puts the overlay back above every window, other topmost ones included. macOS is unchanged: its panel stays on top.
