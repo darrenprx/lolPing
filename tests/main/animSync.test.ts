@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AnimCache } from '../../src/main/animCache';
 import type { FetchOptions, FetchResult } from '../../src/main/animClient';
-import { ANIM_RETRY_MS, ANIM_UNREACHABLE_MS } from '../../src/main/animScheduler';
+import { ANIM_REFUSED_MS, ANIM_RETRY_MS, ANIM_UNREACHABLE_MS } from '../../src/main/animScheduler';
 import { ANIM_DISK_BACKOFF_MS, ANIM_TICK_MS, AnimSync } from '../../src/main/animSync';
 import type { AnimPeer } from '../../src/main/roomManager';
 import { ANIM_MAX_BYTES, customAnimUrl, originalAnimUrl } from '../../src/shared/emotes';
@@ -441,6 +441,22 @@ describe('AnimSync', () => {
     clock += 1;
     sync.tick();
     expect(calls.map((c) => c.o.req.h)).toEqual([H(1), H(3), H(4), H(1)]);
+  });
+
+  it('asks a member who refused again after a short wait, however often they refuse', async () => {
+    peers = [peer(P1, [H(1)])];
+    for (let i = 0; i < 5; i++) {
+      sync.tick();
+      expect(calls).toHaveLength(i + 1);
+      calls[i].resolve({ kind: 'refused' });
+      await flush();
+      clock += ANIM_REFUSED_MS - 1;
+      sync.tick();
+      expect(calls).toHaveLength(i + 1);
+      clock += 1;
+    }
+    sync.tick();
+    expect(calls).toHaveLength(6);
   });
 
   it('asks no more for a still its owner has no original for', async () => {

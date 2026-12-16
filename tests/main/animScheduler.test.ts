@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { ANIM_RETRY_MS, ANIM_UNREACHABLE_MS, AnimScheduler, type Job } from '../../src/main/animScheduler';
+import {
+  ANIM_REFUSED_MS, ANIM_RETRY_MS, ANIM_UNREACHABLE_MS, AnimScheduler, type Job,
+} from '../../src/main/animScheduler';
 
 function setup() {
   let t = 1000;
@@ -130,6 +132,26 @@ describe('AnimScheduler', () => {
     }
     advance(10 * 60_000);
     expect(s.next(false)).toEqual([]);
+  });
+
+  it('holds off a member who refused for a short while, and never gives a still up for refusals', () => {
+    const { s, fin, advance } = setup();
+    s.update(peers(['a', ['a1', 'a2']]));
+    s.placed('a', 'a1');
+    for (let i = 0; i < 5; i++) {
+      expect(names(s.next(false))).toEqual(['a:a1']);
+      fin('a', 'a1', 'refused');
+      advance(ANIM_REFUSED_MS - 1);
+      expect(s.next(false)).toEqual([]); // a2 waits too
+      advance(1);
+    }
+    // The refusals counted nothing: three real failures still go before the still is given up.
+    for (const wait of [...ANIM_RETRY_MS, 0]) {
+      expect(names(s.next(true))).toEqual(['a:a1']);
+      fin('a', 'a1', 'failed');
+      advance(wait);
+    }
+    expect(s.next(true)).toEqual([]);
   });
 
   it('forgets a member back-off on memberGone and on reset', () => {

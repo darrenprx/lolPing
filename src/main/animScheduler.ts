@@ -4,14 +4,17 @@ export const ANIM_IN_FLIGHT_MAX = 2;
 export const ANIM_RETRY_MS = [10_000, 60_000] as const;
 /** After a member's TCP never connected, nothing is asked of them for this long, whichever still is next. */
 export const ANIM_UNREACHABLE_MS = 60_000;
+/** After a member closed a connection unanswered, nothing is asked of them for this long; no failure is counted. */
+export const ANIM_REFUSED_MS = 10_000;
 
 /** `id` ties a result to the exact fetch that started it; `done` ignores any other. */
 export type Job = { readonly peer: string; readonly hash: string; readonly id: number };
 /**
  * 'cancelled' is the coordinator's own abort: the job goes back in line with no retry counted. 'unreachable' (no
- * connection made) counts like 'failed' and also holds off the whole member.
+ * connection made) counts like 'failed' and also holds off the whole member. 'refused' (closed before a byte) holds off
+ * the member briefly and counts nothing: an owner at capacity or over our budget must not make a still final.
  */
-export type Outcome = 'bound' | 'none' | 'failed' | 'unreachable' | 'cancelled';
+export type Outcome = 'bound' | 'none' | 'failed' | 'unreachable' | 'refused' | 'cancelled';
 
 type Member = { peer: string; em: readonly string[] };
 
@@ -91,8 +94,9 @@ export class AnimScheduler {
         this.retryAt.set(key, this.now() + ANIM_RETRY_MS[count - 1]);
       }
     }
-    // Every still of theirs would wait out the same connect: back off the member, not just this still.
+    // Every other still of theirs would meet the same dead connect or refusal: back off the member, not just this still.
     if (outcome === 'unreachable') this.memberWait.set(job.peer, this.now() + ANIM_UNREACHABLE_MS);
+    else if (outcome === 'refused') this.memberWait.set(job.peer, this.now() + ANIM_REFUSED_MS);
   }
 
   bound(peer: string, hash: string): boolean {

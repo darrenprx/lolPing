@@ -14,6 +14,8 @@ export type FetchResult =
   | { kind: 'got'; a: string; fmt: AnimFmt; bytes: Uint8Array }
   /** No connection was made: the connect timed out or was refused. */
   | { kind: 'unreachable' }
+  /** Connected, but the owner closed before sending a byte: it was busy, or our share of its budget is spent. */
+  | { kind: 'refused' }
   | { kind: 'failed' };
 
 export interface FetchOptions {
@@ -51,6 +53,7 @@ export function fetchOriginal(o: FetchOptions): Promise<FetchResult> {
     const reader = new FrameReader();
     let settled = false;
     let connected = false;
+    let received = false;
     let header: Extract<AnimHeader, { size: number }> | null = null;
     let buf: Buffer | null = null;
     let got = 0;
@@ -101,6 +104,7 @@ export function fetchOriginal(o: FetchOptions): Promise<FetchResult> {
     };
 
     const onData = (chunk: Buffer): void => {
+      received = true;
       let opened: Buffer[];
       try {
         opened = reader.push(chunk);
@@ -134,8 +138,9 @@ export function fetchOriginal(o: FetchOptions): Promise<FetchResult> {
     // A no-op once settled; an error before the connect means nothing was reached at all.
     const lost = (): void => {
       if (complete) return;
-      if (connected) fail();
-      else unreachable();
+      if (!connected) unreachable();
+      else if (!received) settle({ kind: 'refused' });
+      else fail();
     };
     sock.on('error', lost);
     sock.on('close', lost);

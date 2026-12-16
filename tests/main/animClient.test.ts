@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { createServer, Socket, type Server } from 'node:net';
+import { connect, createServer, Socket, type Server } from 'node:net';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { CONNECT_TIMEOUT_MS, fetchOriginal, type FetchResult } from '../../src/main/animClient';
 import { AnimServer, type AnimServerDeps } from '../../src/main/animServer';
@@ -180,6 +180,40 @@ describe('fetchOriginal', () => {
       sock.end();
     });
     expect(await get(cut.port)).toEqual({ kind: 'failed' });
+  });
+
+  it('reports refused when an owner at capacity closes before sending a byte', async () => {
+    let accepted = 0;
+    const deps: AnimServerDeps = {
+      now: Date.now,
+      key: () => key,
+      selfId: () => OWNER,
+      membersAt: () => (accepted++, [FRIEND]),
+      announced: () => [H],
+      original: async () => null,
+      sign: (b) => signBody(owner, b),
+    };
+    const server = new AnimServer(deps, { host: LOOPBACK, port: 0, requestMs: 60_000 });
+    animServers.push(server);
+    expect(await server.start()).toBe(true);
+    const port = server.port ?? 0;
+    // The two connections one address may hold, accepted and not yet asking.
+    const held = [connect({ host: LOOPBACK, port }), connect({ host: LOOPBACK, port })];
+    for (const s of held) s.on('error', () => undefined);
+    try {
+      await until(() => accepted === 2);
+      expect(await get(port)).toEqual({ kind: 'refused' });
+    } finally {
+      for (const s of held) s.destroy();
+    }
+  });
+
+  it('fails, not refused, when the owner closes after sending part of a frame', async () => {
+    const { port } = await fake((sock) => {
+      sock.write(Buffer.from([0, 0]));
+      sock.end();
+    });
+    expect(await get(port)).toEqual({ kind: 'failed' });
   });
 
   it('reports unreachable without throwing when nothing is listening', async () => {
