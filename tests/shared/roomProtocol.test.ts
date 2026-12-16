@@ -141,6 +141,11 @@ describe('room text, alive lines, votes and ballots', () => {
     const { nf: _nf, ...old } = presence;
     expect(validateMessage(old)).toMatchObject({ nf: [] });
   });
+
+  it('keeps an: 1 on a presence and drops any other value', () => {
+    expect((validateMessage({ ...presence, an: 1 }) as PresenceMsg).an).toBe(1);
+    for (const an of [2, true, '1', 0]) expect('an' in (validateMessage({ ...presence, an }) as PresenceMsg)).toBe(false);
+  });
 });
 
 describe('validateMessage', () => {

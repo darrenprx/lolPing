@@ -200,7 +200,7 @@ describe('RelayTransport under RoomManager', () => {
       transports: [net], now: () => Date.now(), randomBytes: (n) => new Uint8Array(n).fill(0x12),
       deriveKeys: async () => KEYS, appVersion: '0.4.0', profile: () => ({ name: 'Me', color: 1, rgb: null, limit: 5, nf: [] }),
       resolveTarget: () => null,
-      announceEmotes: () => [],
+      announceEmotes: () => [], serveAnim: () => false,
     });
     /** A relay that answers OK to everything it was sent. */
     const ackAll = (): void => {
