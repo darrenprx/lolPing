@@ -689,7 +689,7 @@ const en = {
   pingNames: {
     danger: 'Danger', push: 'Push', omw: 'On My Way', allin: 'All In', assist: 'Assist Me',
     needvision: 'Need Vision', missing: 'Enemy Missing', enemyvision: 'Enemy Vision', generic: 'Generic',
-    bait: 'Bait', visioncleared: 'Vision Cleared', missingflip: 'Upside-down Missing',
+    bait: 'Bait', visioncleared: 'Vision Cleared', missingflip: 'Upside-down Missing', caution: 'Caution',
   } as Record<PingId, string>,
 
   teammate: {
@@ -741,6 +741,10 @@ const en = {
       bait: {
         label: 'Save for later',
         instruction: 'Save the spot to history with a short title, a summary and where it came from.',
+      },
+      caution: {
+        label: 'Be careful',
+        instruction: 'Off until you switch it on. Say what to watch out for before going ahead at the spot: what will happen, whether it can be undone, and what could go wrong.',
       },
     },
     ui: enMateUi,
@@ -1133,7 +1137,7 @@ const zh: Strings = {
   pingNames: {
     danger: '危险', push: '推进', omw: '正在赶来', allin: '全力进攻', assist: '请求协助',
     needvision: '需要视野', missing: '敌人消失', enemyvision: '敌方视野', generic: '普通信号',
-    bait: '诱饵', visioncleared: '视野已清除', missingflip: '反向问号',
+    bait: '诱饵', visioncleared: '视野已清除', missingflip: '反向问号', caution: '小心',
   },
 
   teammate: {
@@ -1185,6 +1189,10 @@ const zh: Strings = {
       bait: {
         label: '稍后看',
         instruction: '把这个位置存入历史，附上简短标题、摘要和来源。',
+      },
+      caution: {
+        label: '小心什么',
+        instruction: '打开后才会使用。在这个位置继续操作之前，说明要注意什么：会发生什么、能不能撤销、可能出什么问题。',
       },
     },
     ui: {

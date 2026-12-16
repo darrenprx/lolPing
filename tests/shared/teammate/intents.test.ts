@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ALL_PINGS } from '../../../src/shared/pings';
-import { INTENTS, intentFor } from '../../../src/shared/teammate/intents';
+import { INTENTS, intentFor, intentOverride } from '../../../src/shared/teammate/intents';
 import { DEFAULT_TEAMMATE, type TeammateSettings } from '../../../src/shared/teammate/settings';
 
 const withIntents = (intents: TeammateSettings['intents']): TeammateSettings => ({ ...DEFAULT_TEAMMATE, intents });
@@ -42,5 +42,24 @@ describe('intents', () => {
   it('reports a switched-off intent', () => {
     expect(intentFor(withIntents({ bait: { enabled: false } }), 'bait', 'en').enabled).toBe(false);
     expect(intentFor(withIntents({ bait: { enabled: true } }), 'bait', 'en').enabled).toBe(true);
+  });
+
+  it('starts Caution switched off and every other intent switched on', () => {
+    for (const p of ALL_PINGS) expect(intentFor(DEFAULT_TEAMMATE, p.id, 'en').enabled, p.id).toBe(p.id !== 'caution');
+    expect(intentFor(withIntents({ caution: { enabled: true } }), 'caution', 'en').enabled).toBe(true);
+  });
+
+  it('stores a switch only where it differs from the default, so a default stays a default', () => {
+    expect(intentOverride('caution', undefined, { enabled: true })).toEqual({ enabled: true });
+    expect(intentOverride('caution', { enabled: true }, { enabled: false })).toBeNull();
+    expect(intentOverride('danger', undefined, { enabled: false })).toEqual({ enabled: false });
+    expect(intentOverride('danger', { enabled: false }, { enabled: true })).toBeNull();
+  });
+
+  it('keeps a label and instruction, and drops emptied ones', () => {
+    expect(intentOverride('danger', undefined, { label: 'Bugs' })).toEqual({ label: 'Bugs' });
+    expect(intentOverride('caution', { enabled: true, label: 'Risks' }, { instruction: 'List the risks.' }))
+      .toEqual({ enabled: true, label: 'Risks', instruction: 'List the risks.' });
+    expect(intentOverride('danger', { label: 'Bugs' }, { label: '' })).toBeNull();
   });
 });

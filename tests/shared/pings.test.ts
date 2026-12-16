@@ -14,8 +14,15 @@ describe('ping table', () => {
     expect(DEFAULT_WHEEL_PINGS.map((p) => p.id)).toEqual(DEFAULT_WHEEL);
   });
 
-  it('offers the generic, Bait, Vision Cleared and upside-down Missing pings beyond the default wheel', () => {
-    expect(ALL_PINGS.map((p) => p.id)).toEqual([...DEFAULT_WHEEL, 'generic', 'bait', 'visioncleared', 'missingflip']);
+  it('offers the generic, Bait, Vision Cleared, upside-down Missing and Caution pings beyond the default wheel', () => {
+    expect(ALL_PINGS.map((p) => p.id)).toEqual([...DEFAULT_WHEEL, 'generic', 'bait', 'visioncleared', 'missingflip', 'caution']);
+  });
+
+  it("draws Caution with League's \"!\" made gold, or lemon in colourblind colours, and plays its Get Back sound", () => {
+    expect(pingById('caution')).toMatchObject({
+      icon: 'caution_mark', art: ['caution_mark'], sound: 'GetBack',
+      colourblind: { icon: 'caution_mark_cb', art: ['caution_mark_cb'], color: '#ece318' },
+    });
   });
 
   it('draws the upside-down Missing ping with the rotated texture and the Enemy Missing sound', () => {

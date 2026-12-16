@@ -37,7 +37,9 @@ py -3.14 tools/extract-assets/extract_assets.py --derived
 
 `--derived` also makes three textures for the colourblind colours setting: `enemy_missing_flipped_cb.png` (`enemy_missing.png` turned 180°), and `pingwheel_allin_render_01_cb.png` and `_02_cb.png`, All In's clashing halves shifted by the change from `png_all_in.png` to the colourblind `all_in.png`. League has no colourblind halves.
 
-No game file says which sound those two pings play: `SRP_11` (Bait) and `SRP_6` (Vision Cleared) were identified by listening. `SRP_13` is the structure-defend ping.
+`caution_mark.png` and `caution_mark_cb.png` are the yellow "!" of the Caution ping (#46). League ships that "!" only in red, as `ping-danger.tex` (`ping_danger.png`, a 128×256 strip, read by `--wad-textures`). `--derived` cuts a square from it (`ping_danger_square.png`) and shifts it to gold and to lemon by the fixed amounts in `SHIFTED_TEXTURES`. They were picked by eye, because League's own change from Retreat to Caution makes it lemon green.
+
+No game file says which sound those two pings play: `SRP_11` (Bait) and `SRP_6` (Vision Cleared) were identified by listening. `SRP_13` is the structure-defend ping. `GetBack` is the Caution ping: one of its two layers is the wiki's "Caution Ping SFX" recording. The wiki's recordings are single layers; the app plays the whole event, as it does for every ping.
 
 The colourblind files are the `*_cb*` ones and the 128 px icons from `PingUpdate/Need/` (lime, lemon, blue and pink where the normal set is teal, gold, cyan and red). The app draws them only through each ping's `colourblind` look in `src/shared/pings.ts`, while the colourblind colours setting is on.
 

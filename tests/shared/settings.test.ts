@@ -663,6 +663,13 @@ describe('helpers', () => {
     expect(ask.labels.missing).toBe('解释');
   });
 
+  it('dims Caution on the ask wheel until its intent is switched on', () => {
+    const wheel = ['caution', 'push', 'omw', 'allin', 'assist', 'needvision', 'missing', 'enemyvision'];
+    expect(overlaySettings(normalizeSettings({ wheel })).ask.disabled).toEqual(['caution']);
+    const on = normalizeSettings({ wheel, teammate: { intents: { caution: { enabled: true } } } });
+    expect(overlaySettings(on).ask.disabled).toEqual([]);
+  });
+
   it('overlaySettings carries the emote fields', () => {
     const custom = [{ id: `c:${'a'.repeat(32)}`, name: 'Mine', animated: true }];
     const s = normalizeSettings({ customEmotes: custom, clickEmoteId: custom[0].id, emoteSizePx: 200, emoteSound: false });
