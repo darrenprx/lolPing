@@ -111,7 +111,10 @@ export class AnimCache {
     return bytes <= this.limits.maxBytes && count <= this.limits.maxFiles;
   }
 
-  /** Stores an original that has already been verified against its hash and header. False when the disk refused. */
+  /**
+   * Stores an original that has already been verified against its hash and header. False when the disk refused, or
+   * when the caps and `keep` left no room, so it was evicted again at once.
+   */
   put(a: string, fmt: AnimFmt, bytes: Uint8Array, keep: ReadonlySet<string>): Promise<boolean> {
     if (!HASH_RE.test(a)) return Promise.resolve(false);
     return this.serial(() => this.store(a, fmt, bytes, keep));
