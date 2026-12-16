@@ -90,7 +90,7 @@ Updating from v0.4 or earlier: download the new version by hand once. From v0.5 
 
 On a Mac, use **⌥ Option** instead of Alt, **⌃ Control** instead of Ctrl for emotes, **⌘** instead of Win to ask (double-tap **⌘** to ask in words), **⌃⌥P** to pause, and the ping icon in the menu bar instead of the tray icon.
 
-The wheel, from the top going clockwise: Danger, Push, On My Way, All In, Assist Me, Need Vision, Enemy Missing, Enemy Vision. You can rearrange it and add Bait, Vision Cleared or an upside-down Enemy Missing ("¿") in settings. The emote wheel has 8 slots too, and you pick its emotes in settings. Each imported image plays its own signature effect (a spin, a bounce, a heartbeat...), picked by right-clicking it in the settings window from a grid where every effect plays live on that image.
+The wheel, from the top going clockwise: Danger, Push, On My Way, All In, Assist Me, Need Vision, Enemy Missing, Enemy Vision. You can rearrange it and add Bait, Vision Cleared, an upside-down Enemy Missing ("¿") or the yellow Caution "!" in settings. The emote wheel has 8 slots too, and you pick its emotes in settings. Each imported image plays its own signature effect (a spin, a bounce, a heartbeat...), picked by right-clicking it in the settings window from a grid where every effect plays live on that image.
 
 ## Settings
 
@@ -102,7 +102,7 @@ The wheel, from the top going clockwise: Danger, Push, On My Way, All In, Assist
 - **App exceptions:** name apps (by process name, or captured from whatever is in front) where lolPing stands down entirely — gestures and hotkeys pass through, so Photoshop's Option + click colour picker and a Tab that toggles panels keep working. The enable / disable shortcut still works there. Windows and macOS only for now.
 - **Enable / disable shortcut:** must include Ctrl, Alt or Win (⌃, ⌥ or ⌘ on a Mac).
 - **Pings and sound:** size, duration, volume, mute and the wheel's tick sound. **Keep my last ping on screen** leaves your newest ping up until your next one or until you pause lolPing, for example to mark where you stopped reading. **Colourblind colours** draws pings in League's colourblind set (pink, lime, yellow and blue); it only changes your own screen.
-- **Wheel:** adjust the size of both the ping and emote wheels, without changing placed pings or emotes. Drag any ping onto any slice, including Bait, Vision Cleared and the upside-down Enemy Missing, or onto the centre to make it the Alt + click ping. Click a ping to preview it. **Reset to default** brings back League's layout.
+- **Wheel:** adjust the size of both the ping and emote wheels, without changing placed pings or emotes. Drag any ping onto any slice, including Bait, Vision Cleared, the upside-down Enemy Missing and Caution, or onto the centre to make it the Alt + click ping. Click a ping to preview it. **Reset to default** brings back League's layout.
 - **Emotes:** the emote key (Ctrl by default, or off), **Ctrl + click places an emote** (off by default), emote size, emote sound and the emote wheel, which you edit like the ping wheel. **Add image…**, or dropping a file on the list, adds your own images: PNG, JPG, GIF or WebP, up to 24. Animated ones play on your screen only. The speaker on one of your images gives it a sound: a League ping or emote sound, which friends hear too, or your own file (MP3, OGG or WAV, up to 1 MB and 5 seconds), which plays on your computer only.
 - **Room:** your name and tag colour, how friends' text appears (at the spot they pointed at, or scrolling across the top as 弹幕, with its own text size and speed), the **text shortcut** (Alt + T by default) and the **room panel key** (Tab by default). The text shortcut and the panel key reach other apps except while you are in a room.
 - **Features:** turns on the AI teammate (off by default, see [AI teammate](#ai-teammate)), and turns off the parts you don't use: emotes, and rooms with room text, votes and the room panel under it. A feature that is off has no keys, no settings section, sends nothing and ignores what friends send for it.
@@ -165,6 +165,7 @@ Each ping asks for something. You can rename each one, change what it asks for, 
 | Vision Cleared | **Polish** the text there, ready to replace it |
 | Upside-down Missing (¿) | **Translate** it |
 | Bait | **Save for later** in history |
+| Caution (!) | Nothing at first: it stays a plain ping. Switch it on to ask what to **be careful** of before you go ahead, or write your own ask |
 
 - **In your own words:** Win + click opens a box at the spot for a typed question. Double-tapping the ask key opens the same box at the pointer. On a Mac, double-tapping ⌘ is on and ⌘ + click is off by default; on Windows it's the other way round. Both are in Settings → Teammate → Ask key.
 - **Several spots:** keep the ask key held and ping up to 4 spots on one screen, for example three prices to compare. They go as one ask when you let go.

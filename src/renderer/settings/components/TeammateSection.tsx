@@ -11,6 +11,7 @@ import { sameTrigger, triggerLabel, type Settings, type TriggerKey } from '../..
 import { defaultAfterAdd, newAgentProfile } from '../../../shared/teammate/agentProfiles';
 import { AGENT_PRESET_IDS, AGENT_PRESETS, type AgentPresetId } from '../../../shared/teammate/agents';
 import { parsePermissionKey } from '../../../shared/teammate/doRules';
+import { INTENTS, intentOverride } from '../../../shared/teammate/intents';
 import { needsKey, PROVIDERS, visionGuess, type ProviderId } from '../../../shared/teammate/providers';
 import {
   canDoubleTap, INTENT_INSTRUCTION_MAX, INTENT_LABEL_MAX, isBuiltin, TAG_NAME_MAX, type AgentProfile, type BuiltinProfile,
@@ -137,22 +138,14 @@ function IntentRow({ id, override, patch }: {
   const [instruction, setInstruction] = useState(override?.instruction ?? '');
   useEffect(() => setLabel(override?.label ?? ''), [override?.label]);
   useEffect(() => setInstruction(override?.instruction ?? ''), [override?.instruction]);
-  /** Empty fields fall back to the default, so they are left out of the override. */
-  const save = (next: IntentOverride) => {
-    const o: IntentOverride = {};
-    const merged = { ...override, ...next };
-    if (merged.enabled === false) o.enabled = false;
-    if (merged.label) o.label = merged.label;
-    if (merged.instruction) o.instruction = merged.instruction;
-    patch(Object.keys(o).length > 0 ? o : null);
-  };
+  const save = (next: IntentOverride) => patch(intentOverride(id, override, next));
   return (
     <div className="mateIntent">
       <span className="mateIntentName">
         {icon ? <img src={textureUrl(icon)} alt="" /> : null}
         {t.pingNames[id]}
       </span>
-      <Switch checked={override?.enabled ?? true} aria-label={t.pingNames[id]}
+      <Switch checked={override?.enabled ?? INTENTS[id].defaultOn} aria-label={t.pingNames[id]}
         onChange={(_, d) => save({ enabled: d.checked })} />
       <Input value={label} maxLength={INTENT_LABEL_MAX} placeholder={def.label} aria-label={m.intentLabel}
         onChange={(_, d) => setLabel(d.value)}

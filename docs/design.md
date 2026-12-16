@@ -25,8 +25,8 @@ A personal desktop toy for Windows that recreates League of Legends' ping wheel 
 | Default trigger | Hold **Alt** and drag with the left mouse button to open the wheel. |
 | Trigger + click (no drag) | Configurable, **off** by default. Off: the click passes through untouched. On: it places a **generic** ping and the click is swallowed. |
 | Toggle | A global hotkey (default **Ctrl+Alt+P**) turns pinging on/off, mirrored in the tray. |
-| Wheel slots | 8 slices, top then clockwise. Default: Danger, Push, On My Way, All In, Assist Me, Need Vision, Enemy Missing, Enemy Vision. The user can drag any of the 11 pings onto any slot, and pick the trigger+click ping (default Generic), in settings. |
-| Excluded pings | Defend/Hold, Target, the yellow "caution" circle: they need a target, so they wait until lolPing can pick one |
+| Wheel slots | 8 slices, top then clockwise. Default: Danger, Push, On My Way, All In, Assist Me, Need Vision, Enemy Missing, Enemy Vision. The user can drag any of the 13 pings onto any slot, and pick the trigger+click ping (default Generic), in settings. |
+| Excluded pings | Defend/Hold, Target, the yellow "caution" circle (League's current Caution ping; its older yellow "!" is the `caution` ping): they need a target, so they wait until lolPing can pick one |
 | Textures | Standard textures by default. The colourblind colours setting (off by default) swaps in League's colourblind set (§3.1). |
 | Sound | Original League sounds, extracted from the user's local install |
 
@@ -52,6 +52,7 @@ Slot is the default layout (`DEFAULT_WHEEL`); the user can rearrange it.
 | `bait` | — | `pingwheel_baitrender.png` | `pingwheel_baitrender.png` (the hook; also used as the icon) | `SRP_11.wav` | `#efbc12` |
 | `visioncleared` | — | `pingwheel_visionclearedrender.png` | `pingwheel_visionclearedrender.png` | `SRP_6.wav` | `#2b80ff` |
 | `missingflip` | — | `enemy_missing_flipped.png` | `enemy_missing_flipped.png` (`png_enemymissing_128x128` turned 180°, made by `--derived`; not a League ping) | `MIA.wav` | `#f2c518` |
+| `caution` | — | `caution_mark.png` | `caution_mark.png` (League's old Caution "!", #46; League ships it only in red as `ping-danger.tex`, so `--derived` squares it and shifts it to gold) | `GetBack.wav` | `#f2b320` |
 | wheel tick | — | — | — | `button.wav` | — |
 
 The 128 px icons from League's `PingUpdate/Need/` folder are the colourblind set: lime instead of teal, lemon instead of gold, blue instead of cyan, pink instead of red (#83). The wheel uses the `pingwheel_*` renders where League has them, and the same icons in normal colours from `PNG/` and `MT11-18/` otherwise. `generic_ping.png` stays as lolPing's own logo (tray, toasts, settings, site).
@@ -72,8 +73,9 @@ The colourblind colours setting (D#135, off by default) draws each ping with its
 | `bait` | `bait_cb.png` |
 | `visioncleared` | `vision_cleared.png` |
 | `missingflip` | `enemy_missing_flipped_cb.png` (`enemy_missing` turned 180° by `--derived`) |
+| `caution` | `caution_mark_cb.png` (the red "!" shifted to lemon by `--derived`) |
 
-Unused extracted files stay in `assets/` but are never referenced: `pingwheel_omw_cb.png`, the other `Need/` icons (`caution`, `hold_ig`, `target`), the `pingwheel_*` renders not listed above, and the other sounds (`SRP_13.wav` is the structure-defend ping).
+Unused extracted files stay in `assets/` but are never referenced: `pingwheel_omw_cb.png`, the other `Need/` icons (`caution`, `hold_ig`, `target`), the `pingwheel_*` renders not listed above, `ping_danger.png` and `ping_danger_square.png` (the red "!" the Caution marks are made from), and the other sounds (`SRP_13.wav` is the structure-defend ping).
 
 ### 3.2 Asset pipeline (already run; kept reproducible)
 
@@ -483,7 +485,7 @@ You ping something with the ask wheel and an AI teammate answers at that spot: a
 
 ### Settings and the switch
 
-- **Settings (`src/shared/teammate/settings.ts`):** one `teammate` object, normalized key by key from `unknown` like the rest of `normalizeSettings`. Fields and defaults: `askTrigger` (`'win'`, i.e. Win or ⌘; `'same'` means the ping key), `askClick` (on, off on macOS), `askDoubleTap` (off, on on macOS), `tagName` (`AI`, at most 12 characters), `tagColor`, `tagColorCustom`, `intents` (overrides only), `profiles` (at most 20), `defaultProfile`, `deepProfile`, `rules` (at most 50), `agentsCanPing` (off), `context` (`marks`, `systemText` and `files` on; `webPdfs` and `clipboardForForms` off), `emotes` (on), `receiptSound` (on), `history` (on, 30 days, 500 threads, not paused), `permissions` (at most 200), `firstRunDone`.
+- **Settings (`src/shared/teammate/settings.ts`):** one `teammate` object, normalized key by key from `unknown` like the rest of `normalizeSettings`. Fields and defaults: `askTrigger` (`'win'`, i.e. Win or ⌘; `'same'` means the ping key), `askClick` (on, off on macOS), `askDoubleTap` (off, on on macOS), `tagName` (`AI`, at most 12 characters), `tagColor`, `tagColorCustom`, `intents` (overrides only; every intent is on by default except Caution's, so Caution stays a plain ping until the user switches its ask on), `profiles` (at most 20), `defaultProfile`, `deepProfile`, `rules` (at most 50), `agentsCanPing` (off), `context` (`marks`, `systemText` and `files` on; `webPdfs` and `clipboardForForms` off), `emotes` (on), `receiptSound` (on), `history` (on, 30 days, 500 threads, not paused), `permissions` (at most 200), `firstRunDone`.
 - **Key clashes:** an ask key equal to the ping or emote key moves to Win, and to `'same'` if Win is taken too. Saving a ping or emote key that lands on the ask key is refused with a message (`askKeyClashes`).
 - **Off:** `configCommand` sends `askTrigger: 'off'`, no ask click and no double tap. Nothing is captured, the context helper doesn't run, and the MCP bridge isn't listening.
 - **Secrets (`src/main/teammate/secrets.ts`):** API keys (at most 4,096 characters each) and Your instructions (at most 2,000) live in one file, `<settings folder>/teammate/secrets`, encrypted with Electron's `safeStorage` and read only by main. Without `safeStorage` nothing is written and keys read as empty. An unreadable file is moved aside, never overwritten.
@@ -493,7 +495,7 @@ You ping something with the ask wheel and an AI teammate answers at that spot: a
 
 The helper protocol is §5.3's, at `HELPER_VERSION` 6.
 
-- **Ask wheel:** `WheelKind` gains `'ask'`, and `config` gains `askTrigger`, `askTriggerVk`, `askClick` and `askDoubleTap`. The ask key works like the emote key (§13): drag for the wheel, click for the words box, the mask key after a swallowed Win or Alt (§5.2), a lone Win tap still opens Start, a custom key types on a lone tap, and on Windows a fullscreen app with `gameCheck` on blocks it. The ask wheel uses the ping wheel's layout (`settings.wheel`); Generic is the click, never a slice.
+- **Ask wheel:** `WheelKind` gains `'ask'`, and `config` gains `askTrigger`, `askTriggerVk`, `askClick` and `askDoubleTap`. The ask key works like the emote key (§13): drag for the wheel, click for the words box, the mask key after a swallowed Win or Alt (§5.2), a lone Win tap still opens Start, a custom key types on a lone tap, and on Windows a fullscreen app with `gameCheck` on blocks it. The ask wheel uses the ping wheel's layout (`settings.wheel`); Generic is the click, never a slice. A slice whose intent is switched off is dimmed, and letting go on it asks nothing.
 - **Same key (`'same'`):** the helper gets `askTrigger: 'off'` and reports ping-wheel gestures as before. Main treats a ping-wheel release whose ping has an enabled intent as an ask, draws that ping locally and sends nothing to the room; a slice whose intent is switched off stays a normal ping. Settings says "Your pings go to the teammate only."
 - **Double tap (`askDoubleTap`):** offered for Alt, Ctrl, Shift and Win (⌘). Two taps of the key, each press, release and gap within 350 ms (`kDoubleTapMs`), send `askWords {x, y}` on the second key-up, and the words box opens at the pointer. Any other key, the other side's modifier, another modifier held, a mouse button or a scroll, key repeat, a gesture in progress or held spots cancel it. On Windows the second key-up of Win or Alt gets the mask key; the first tap passes through as usual. macOS and Linux swallow nothing for it.
 - **Several spots (`src/shared/teammate/spots.ts`, `src/main/teammate/askGesture.ts`):** while a keyboard ask key is held, each ask-wheel release adds a spot, up to 4 (`MAX_SPOTS`), all on one display. A fifth, or one on another display, is refused with a line at the spot. The helper sends `triggerUp {wheel}` when a trigger key goes up after at least one gesture while it was held, and the spots go as one ask; if that event is lost, they go 3 s after the last release (`LOST_KEY_UP_MS`). A click while spots are held adds its spot and opens the words box with all of them. Mouse 4 and 5 are the drag button, so each release asks alone. The last spot's ping is the question, and decides the route, the thread and where the answer sits; the model sees every spot, numbered in order.

@@ -51,6 +51,7 @@ SOUNDS = {
     'Base': 'Play_sfx_hud_base_Pings_Base',                  # generic
     'SRP_11': 'Play_sfx_hud_base_Pings_SRP_11',              # bait
     'SRP_6': 'Play_sfx_hud_base_Pings_SRP_6',                # vision cleared
+    'GetBack': 'Play_sfx_hud_base_Pings_GetBack',            # caution
     'button': 'Play_sfx_hud_base_Pings_button',              # wheel tick
 }
 
@@ -126,6 +127,8 @@ WAD_TEXTURES = {
     'mt11_18_vision': 'ASSETS/Shared/Particles/PingUpdate/MT11-18/Vision.tex',
     # the colourblind Bait, for the colourblind colours setting (D#135)
     'bait_cb': 'ASSETS/Shared/Particles/PingUpdate/Bait_cb.tex',
+    # League's old red "!", which --derived turns into the yellow Caution "!" (#46)
+    'ping_danger': 'ASSETS/Shared/Particles/ping-danger.tex',
 }
 
 # The room panel, vote widgets and text box are drawn with these. Output file in assets/ui -> (WAD under the install
@@ -390,6 +393,12 @@ DERIVED_TEXTURES = {
     'enemy_missing_flipped_cb': ('enemy_missing', 180),  # the same in colourblind colours
 }
 
+# output texture -> extracted texture to cut a square from, as wide as it and centred on what is drawn. League's "!" is a
+# 128x256 strip, and the wheel and the overlay draw every texture in a square.
+SQUARED_TEXTURES = {
+    'ping_danger_square': 'ping_danger',
+}
+
 # output texture -> (extracted texture to recolour, a texture in one colour set, the same texture in the other). The
 # first gets the hue, saturation and brightness change that turns the second into the third.
 RECOLOURED_TEXTURES = {
@@ -400,6 +409,14 @@ RECOLOURED_TEXTURES = {
     'pingwheel_allin_render_02_cb': ('pingwheel_allin_render_02', 'png_all_in', 'all_in'),
 }
 
+# output texture -> (extracted texture to recolour, hue shift out of 256, saturation scale, brightness scale), for a
+# texture League ships in no other colour. League ships the Caution "!" (#46) only in red; the change from its Retreat
+# ping to its Caution ping makes it lemon green, so these were picked by eye to sit with the gold pings.
+SHIFTED_TEXTURES = {
+    'caution_mark': ('ping_danger_square', 30, 1.0, 1.9),
+    'caution_mark_cb': ('ping_danger_square', 34, 0.9, 1.9),
+}
+
 
 def derive_textures() -> None:
     import numpy as np
@@ -408,20 +425,35 @@ def derive_textures() -> None:
     for name, (source, degrees) in DERIVED_TEXTURES.items():
         Image.open(TEXTURE_OUT / f'{source}.png').rotate(degrees).save(TEXTURE_OUT / f'{name}.png')
         print('derived texture', name)
-    for name, (source, before, after) in RECOLOURED_TEXTURES.items():
-        def hsv(stem: str):
-            img = Image.open(TEXTURE_OUT / f'{stem}.png').convert('RGBA')
-            return np.asarray(img.convert('RGB').convert('HSV')).astype(float), np.asarray(img.getchannel('A'))
-        (old, old_alpha), (new, new_alpha) = hsv(before), hsv(after)
-        solid = (old_alpha > 200) & (new_alpha > 200)
-        hue_shift = np.median((new[..., 0][solid] - old[..., 0][solid] + 128) % 256 - 128)
-        scale = [np.median(new[..., c][solid]) / np.median(old[..., c][solid]) for c in (1, 2)]
+    for name, source in SQUARED_TEXTURES.items():
+        img = Image.open(TEXTURE_OUT / f'{source}.png').convert('RGBA')
+        left, top, right, bottom = img.getchannel('A').point(lambda a: 255 if a > 20 else 0).getbbox()
+        side = img.width
+        x, y = (left + right) // 2 - side // 2, (top + bottom) // 2 - side // 2
+        square = Image.new('RGBA', (side, side))
+        square.paste(img.crop((x, y, x + side, y + side)), (0, 0))
+        square.save(TEXTURE_OUT / f'{name}.png')
+        print('derived texture', name)
+
+    def hsv(stem: str):
+        img = Image.open(TEXTURE_OUT / f'{stem}.png').convert('RGBA')
+        return np.asarray(img.convert('RGB').convert('HSV')).astype(float), np.asarray(img.getchannel('A'))
+
+    def shift(name: str, source: str, hue_shift: float, scale: list[float]) -> None:
         src, alpha = hsv(source)
         out = np.stack([(src[..., 0] + hue_shift) % 256, src[..., 1] * scale[0], src[..., 2] * scale[1]], axis=-1)
         img = Image.fromarray(np.clip(out, 0, 255).astype(np.uint8), 'HSV').convert('RGBA')
         img.putalpha(Image.fromarray(alpha))
         img.save(TEXTURE_OUT / f'{name}.png')
         print('derived texture', name)
+
+    for name, (source, before, after) in RECOLOURED_TEXTURES.items():
+        (old, old_alpha), (new, new_alpha) = hsv(before), hsv(after)
+        solid = (old_alpha > 200) & (new_alpha > 200)
+        hue_shift = np.median((new[..., 0][solid] - old[..., 0][solid] + 128) % 256 - 128)
+        shift(name, source, hue_shift, [np.median(new[..., c][solid]) / np.median(old[..., c][solid]) for c in (1, 2)])
+    for name, (source, hue_shift, saturation, brightness) in SHIFTED_TEXTURES.items():
+        shift(name, source, hue_shift, [saturation, brightness])
 
 
 def tex_to_png(data: bytes, out: Path | None = None):

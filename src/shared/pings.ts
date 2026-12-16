@@ -1,6 +1,6 @@
 export type PingId =
   | 'danger' | 'push' | 'omw' | 'allin' | 'assist' | 'needvision' | 'missing' | 'enemyvision' | 'generic'
-  | 'bait' | 'visioncleared' | 'missingflip';
+  | 'bait' | 'visioncleared' | 'missingflip' | 'caution';
 
 /** How a ping is drawn: its textures and colour. */
 export interface PingLook {
@@ -49,6 +49,9 @@ export const ALL_PINGS: readonly PingDef[] = [
   // Not a League ping: Enemy Missing turned upside down ("¿"), asked for in #24. Older room peers drop it.
   { id: 'missingflip', name: 'Upside-down Missing', icon: 'enemy_missing_flipped', art: ['enemy_missing_flipped'], sound: 'MIA', color: '#f2c518',
     colourblind: { icon: 'enemy_missing_flipped_cb', art: ['enemy_missing_flipped_cb'], color: '#ece318' } },
+  // League's old yellow "!" (#46), made from its red one by tools/extract-assets --derived. Older room peers drop it.
+  { id: 'caution', name: 'Caution', icon: 'caution_mark', art: ['caution_mark'], sound: 'GetBack', color: '#f2b320',
+    colourblind: { icon: 'caution_mark_cb', art: ['caution_mark_cb'], color: '#ece318' } },
 ];
 
 /** The wheel as League ships it, top (N) then clockwise. Array index = slice index from pickSlice(). */

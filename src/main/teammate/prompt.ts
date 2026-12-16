@@ -142,6 +142,12 @@ export const TASKS: Readonly<Record<PingId, { name: string; brief: string }>> = 
       + 'translation in `answer`. The line is the translation of the first sentence. Ping the block with a `generic` '
       + 'ping.',
   },
+  caution: {
+    name: 'Be careful',
+    brief: 'The user is about to go ahead with the thing at the spot (click, agree, send, pay, delete, install, run) and '
+      + 'wants to know what to watch out for first. Say what will happen if they go ahead, whether it can be undone, and '
+      + 'what could go wrong. The line is the one thing to check first. Mark the risky parts with `danger` pings.',
+  },
   bait: {
     name: 'Save for later',
     brief: 'The user wants to keep this and come back to it; lolPing saves your answer in the history. The line is a '

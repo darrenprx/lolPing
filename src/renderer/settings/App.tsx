@@ -56,7 +56,7 @@ const BAR_PX = 16;
 const ENTRANCE_MS = 900;
 
 /** Pings that aren't in League's default wheel layout get a "new" badge. */
-const NEW_PINGS = new Set<PingId>(['bait', 'visioncleared', 'missingflip']);
+const NEW_PINGS = new Set<PingId>(['bait', 'visioncleared', 'missingflip', 'caution']);
 
 /** The settings change for a ping wheel edit: only the fields it touches, since an undefined field would reset that setting. */
 function pingPatch(p: WheelPatch<PingId>): Partial<Settings> {
