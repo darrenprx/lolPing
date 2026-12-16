@@ -38,9 +38,18 @@ export function emoteFxContent(variant: number, url: string): HTMLDivElement {
 }
 
 /** Like emoteFxContent, with the image too, for a caller that changes its `src` later. */
-export function emoteFxImage(variant: number, url: string): { fx: HTMLDivElement; img: HTMLImageElement } {
+export function emoteFxImage(
+  variant: number, url: string, still?: string,
+): { fx: HTMLDivElement; img: HTMLImageElement; fallBackTo: (url: string) => void } {
   const img = image();
-  img.addEventListener('error', () => img.replaceWith(bubble()), { once: true });
+  // A failed original goes back to the still once; the bubble comes only when there is nothing left to try.
+  let fallback = still ?? null;
+  img.addEventListener('error', () => {
+    if (fallback === null) return img.replaceWith(bubble());
+    const next = fallback;
+    fallback = null;
+    img.src = next;
+  });
   img.src = url;
-  return { fx: envelope(img, variant), img };
+  return { fx: envelope(img, variant), img, fallBackTo: (u) => { fallback = u; } };
 }

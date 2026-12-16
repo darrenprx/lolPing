@@ -70,7 +70,9 @@ async function fetchUncached(file: string): Promise<Response> {
  * Host `emotes` from `emoteDirs()`, and a friend's original (64-hex `.anim`) from `animCacheDir`; host `app` from
  * `rendererRoot` when set (production); anything else is not found.
  */
-export function serveAppScheme(opts: { rendererRoot: string | null; emoteDirs: () => readonly string[]; animCacheDir: string }): void {
+export function serveAppScheme(
+  opts: { rendererRoot: string | null; emoteDirs: () => readonly string[]; animCacheDir: string },
+): void {
   protocol.handle(APP_SCHEME, (request) => {
     const url = new URL(request.url);
     if (url.host === 'emotes') {

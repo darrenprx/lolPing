@@ -33,6 +33,8 @@ export type EmoteArt =
     soundKey?: string;
     /** The signature effect it plays; 0 is the plain pop. */
     fx: number;
+    /** The still to show if `url` is a friend's original that fails to load. */
+    still?: string;
   }
   | { kind: 'placeholder' };
 

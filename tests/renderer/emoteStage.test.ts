@@ -51,4 +51,22 @@ describe('EmoteStage', () => {
     vi.advanceTimersByTime(60_000);
     expect(layer.querySelectorAll('.emote')).toHaveLength(0);
   });
+
+  it('goes back to the still when a swapped-in original fails to load, and shows ? only if the still fails too', () => {
+    stage.spawn('peer-1', custom(STILL), 1, 1, { sizePx: 150 });
+    stage.swap('peer-1', STILL, ORIGINAL);
+    const img = imgOf();
+    img?.dispatchEvent(new Event('error'));
+    expect(imgOf()?.getAttribute('src')).toBe(STILL);
+    imgOf()?.dispatchEvent(new Event('error'));
+    expect(layer.querySelector('.bubble')).not.toBeNull();
+    expect(layer.querySelector('img')).toBeNull();
+  });
+
+  it('shows the still when a spawned original fails to load', () => {
+    stage.spawn('peer-1', { ...custom(ORIGINAL), animated: true, still: STILL }, 1, 1, { sizePx: 150 });
+    expect(imgOf()?.getAttribute('src')).toBe(ORIGINAL);
+    imgOf()?.dispatchEvent(new Event('error'));
+    expect(imgOf()?.getAttribute('src')).toBe(STILL);
+  });
 });

@@ -100,7 +100,7 @@ export function resolveEmoteArt(
   // The sender's own animation, once it has arrived over the room: it replaces the still in both branches below.
   const sent = remote ? original(hash) : null;
   if (emote) {
-    if (sent) return { kind: 'custom', url: sent, animated: true, fx: emote.fx ?? 0 };
+    if (sent) return { kind: 'custom', url: sent, animated: true, fx: emote.fx ?? 0, still: customStillUrl(hash) };
     const animated = emote.animated && !remote;
     const key = emote.leagueSound === undefined ? null : leagueSoundKey(emote.leagueSound);
     // A room member's sound comes from their message, never from what we stored for the same image.
@@ -108,7 +108,7 @@ export function resolveEmoteArt(
     return { kind: 'custom', url: animated ? customAnimUrl(hash) : customStillUrl(hash), animated, ...sound, fx: emote.fx ?? 0 };
   }
   // A friend's cached still has no entry here, so the plain pop is its default; the sender's message can still carry their fx.
-  if (remote && sent && cacheHas(hash)) return { kind: 'custom', url: sent, animated: true, fx: 0 };
+  if (remote && sent && cacheHas(hash)) return { kind: 'custom', url: sent, animated: true, fx: 0, still: customStillUrl(hash) };
   return remote && cacheHas(hash) ? { kind: 'custom', url: customStillUrl(hash), animated: false, fx: 0 } : { kind: 'placeholder' };
 }
 

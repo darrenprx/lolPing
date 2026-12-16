@@ -447,7 +447,7 @@ describe('resolveEmoteArt with a friend\'s original', () => {
 
   it('plays the sender original for a remote placement when one is bound', () => {
     const mine = [{ id: `c:${HASH}`, name: 'x', animated: false, fx: 5 }];
-    const playing = { kind: 'custom', url: originalAnimUrl('f'.repeat(64)), animated: true };
+    const playing = { kind: 'custom', url: originalAnimUrl('f'.repeat(64)), animated: true, still: customStillUrl(HASH) };
     expect(resolveEmoteArt(`c:${HASH}`, mine, true, () => false, orig)).toEqual({ ...playing, fx: 5 }); // own entry
     expect(resolveEmoteArt(`c:${HASH}`, [], true, () => true, orig)).toEqual({ ...playing, fx: 0 }); // cached still
   });

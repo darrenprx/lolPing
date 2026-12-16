@@ -23,7 +23,7 @@ interface Live {
   url: string | null;
   gone: boolean;
   /** A custom emote's image and the URL it shows now, for `swap`. */
-  custom?: { img: HTMLImageElement; src: string };
+  custom?: { img: HTMLImageElement; src: string; fallBackTo: (url: string) => void };
   /** A kept bundled emote's change from its animation to its still, once the animation is over. */
   settle?: () => void;
 }
@@ -68,8 +68,8 @@ export class EmoteStage {
 
     if (art.kind === 'bundled') this.showBundled(live, art.slug, opts.keep === true);
     else if (art.kind === 'custom') {
-      const { fx, img } = emoteFxImage(art.fx, art.url);
-      live.custom = { img, src: art.url };
+      const { fx, img, fallBackTo } = emoteFxImage(art.fx, art.url, typeof art.still === 'string' ? art.still : undefined);
+      live.custom = { img, src: art.url, fallBackTo };
       root.append(fx);
     }
     else root.append(envelope(bubble(), 0));
@@ -91,6 +91,7 @@ export class EmoteStage {
     const c = this.live.get(owner)?.custom;
     if (!c || c.src !== from) return;
     c.src = to;
+    c.fallBackTo(from); // an original that was evicted or fails to decode leaves the still that was showing
     c.img.src = to;
   }
 
